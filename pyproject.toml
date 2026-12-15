@@ -91,6 +91,7 @@ module = [
   "pypdf.*",
   "reportlab.*",
   "rapidocr.*",
+  "numpy.*",
   "docling.*",
   "docling_core.*",
   "PIL.*",

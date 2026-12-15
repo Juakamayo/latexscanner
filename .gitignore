@@ -25,7 +25,7 @@ apps/desktop/src-tauri/target/
 
 # Local tools and models (never committed)
 .tools/
-models/
+/models/
 *.gguf
 *.onnx
 *.safetensors
