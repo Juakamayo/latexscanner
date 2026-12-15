@@ -14,6 +14,9 @@ APP_NAME = "LaTeXScanner"
 APP_DIR_NAME = "latexscanner"
 
 MODELS_DIR_ENV = "LATEXSCANNER_MODELS_DIR"
+TEX_CACHE_DIR_ENV = "LATEXSCANNER_TEX_CACHE"
+OFFLINE_ENV = "LATEXSCANNER_OFFLINE"
+TECTONIC_ENV = "LATEXSCANNER_TECTONIC"
 
 
 def user_data_dir() -> Path:
@@ -35,3 +38,17 @@ def models_dir() -> Path:
 
 def cache_dir() -> Path:
     return user_data_dir() / "cache"
+
+
+def tex_cache_dir() -> Path:
+    """Tectonic resource cache, pre-populated for air-gapped verification."""
+
+    override = os.environ.get(TEX_CACHE_DIR_ENV)
+    if override:
+        return Path(override)
+    return cache_dir() / "tectonic"
+
+
+def offline_env_enabled() -> bool:
+    value = os.environ.get(OFFLINE_ENV, "").strip().lower()
+    return value in {"1", "true", "yes", "on"}

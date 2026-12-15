@@ -10,6 +10,7 @@ from rich.console import Console
 from rich.table import Table
 
 from latexscanner import __version__
+from latexscanner.config import offline_env_enabled
 from latexscanner.errors import LaTeXScannerError
 from latexscanner.ingest import extract
 from latexscanner.ir.schema import Document
@@ -26,6 +27,12 @@ from latexscanner.models import (
     remove_bundle,
     verify_bundle,
 )
+from latexscanner.verify import (
+    VerifyResult,
+    tex_cache_status,
+    verify_tex,
+    warm_tex_cache,
+)
 
 app = typer.Typer(
     name="latexscanner",
@@ -38,6 +45,11 @@ models_app = typer.Typer(
     no_args_is_help=True,
 )
 app.add_typer(models_app, name="models")
+cache_app = typer.Typer(
+    help="Caché local de paquetes TeX para verificación offline.",
+    no_args_is_help=True,
+)
+app.add_typer(cache_app, name="cache")
 
 console = Console()
 err_console = Console(stderr=True)
@@ -53,6 +65,22 @@ def _human_size(num_bytes: int) -> str:
             return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
         size /= 1024
     return f"{size:.1f} GB"
+
+
+def _print_verification(result: VerifyResult) -> None:
+    for fix in result.fixes:
+        console.print(f"[cyan]Autofix:[/cyan] {fix}")
+    if result.ok:
+        mode = "sin red" if result.offline else "con caché local"
+        target = f" -> {result.pdf_path}" if result.pdf_path else ""
+        console.print(
+            f"[green]Verificación:[/green] OK en {result.attempts} intento(s) ({mode}){target}"
+        )
+        return
+    console.print("[red]Verificación fallida:[/red] LaTeX no compila tras el autofix.")
+    for error in result.errors[:20]:
+        location = f"línea {error.line}: " if error.line is not None else ""
+        console.print(f"  [red]{location}{error.message}[/red]")
 
 
 def _summary_table(document: Document) -> Table:
@@ -95,6 +123,20 @@ def convert(
     ] = "hybrid",
     engine: Annotated[str, typer.Option("--engine", "-e", help=ENGINE_HELP)] = "auto",
     dpi: Annotated[int, typer.Option("--dpi", help=DPI_HELP)] = 200,
+    verify: Annotated[
+        bool,
+        typer.Option(
+            "--verify",
+            help="Compila el .tex con Tectonic y aplica autofix hasta que compile.",
+        ),
+    ] = False,
+    offline: Annotated[
+        bool,
+        typer.Option(
+            "--offline",
+            help="Verificación sin red: usa solo la caché local de paquetes TeX.",
+        ),
+    ] = False,
 ) -> None:
     """Convierte un documento en un proyecto LaTeX (.tex)."""
 
@@ -122,6 +164,93 @@ def convert(
     console.print(f"\n[green]Listo:[/green] {result.tex_path}")
     for warning in result.warnings:
         console.print(f"[yellow]Aviso:[/yellow] {warning}")
+    if not verify:
+        return
+    try:
+        with console.status("Verificando con Tectonic..."):
+            verification = verify_tex(result.tex_path, offline=offline or offline_env_enabled())
+    except LaTeXScannerError as exc:
+        err_console.print(f"[red]No se pudo verificar:[/red] {exc}")
+        raise typer.Exit(code=1) from None
+    _print_verification(verification)
+    if not verification.ok:
+        raise typer.Exit(code=1)
+
+
+@app.command("verify")
+def verify_command(
+    tex_path: Annotated[
+        Path,
+        typer.Argument(
+            help="Archivo .tex a verificar y reparar.",
+            exists=True,
+            dir_okay=False,
+        ),
+    ],
+    offline: Annotated[
+        bool,
+        typer.Option(
+            "--offline",
+            help="Compilación sin red: usa solo la caché local de paquetes TeX.",
+        ),
+    ] = False,
+    max_rounds: Annotated[
+        int,
+        typer.Option("--max-rounds", min=0, max=10, help="Rondas máximas de autofix."),
+    ] = 3,
+) -> None:
+    """Compila un .tex con Tectonic, aplica autofix y deja el PDF si compila."""
+
+    if tex_path.suffix.lower() != ".tex":
+        err_console.print("[red]El archivo a verificar debe tener extensión .tex.[/red]")
+        raise typer.Exit(code=2)
+    try:
+        with console.status("Verificando con Tectonic..."):
+            verification = verify_tex(
+                tex_path,
+                offline=offline or offline_env_enabled(),
+                max_rounds=max_rounds,
+            )
+    except LaTeXScannerError as exc:
+        err_console.print(f"[red]No se pudo verificar:[/red] {exc}")
+        raise typer.Exit(code=1) from None
+    _print_verification(verification)
+    if not verification.ok:
+        raise typer.Exit(code=1)
+
+
+@cache_app.command("status")
+def cache_status_command() -> None:
+    """Muestra el estado de la caché TeX local y de Tectonic."""
+
+    status = tex_cache_status()
+    table = Table(show_header=False, box=None)
+    table.add_column("campo", style="bold")
+    table.add_column("valor")
+    table.add_row("Directorio", str(status.path))
+    table.add_row("Existe", "sí" if status.exists else "no")
+    table.add_row("Archivos", str(status.file_count))
+    table.add_row("Tamaño", _human_size(status.size_bytes))
+    table.add_row(
+        "Tectonic",
+        f"{status.tectonic_version} ({status.tectonic_path})"
+        if status.tectonic_path
+        else "no disponible",
+    )
+    console.print(table)
+
+
+@cache_app.command("warm")
+def cache_warm_command() -> None:
+    """Precalienta la caché TeX (operación explícita con red para uso offline)."""
+
+    try:
+        with console.status("Precalentando caché TeX (puede tardar varios minutos)..."):
+            target = warm_tex_cache()
+    except LaTeXScannerError as exc:
+        err_console.print(f"[red]No se pudo calentar la caché TeX:[/red] {exc}")
+        raise typer.Exit(code=1) from None
+    console.print(f"[green]Caché TeX lista:[/green] {target}")
 
 
 @app.command()

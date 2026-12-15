@@ -25,3 +25,11 @@ class DocumentParseError(LaTeXScannerError):
 
 class ModelInstallError(LaTeXScannerError):
     """A model download, verification or offline import failed."""
+
+
+class VerificationError(LaTeXScannerError):
+    """The generated LaTeX could not be compiled or repaired."""
+
+
+class TectonicNotAvailableError(VerificationError):
+    """Tectonic is required for verification but is not installed."""

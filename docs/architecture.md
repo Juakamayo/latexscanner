@@ -22,7 +22,7 @@ Entrada (PDF / PNG / JPG / TIFF / BMP / WebP)
         │
 [5] Emisor LaTeX                 IR → main.tex + assets/ (semantic | hybrid | faithful) (M2 ✅)
         │
-[6] Verificación                 compilar con Tectonic + autofix                     (M3)
+[6] Verificación                 compilar con Tectonic + autofix + caché offline       (M3 ✅)
         │
 [7] Revisión                     UI local lado a lado                                (M4)
 ```
@@ -36,7 +36,7 @@ Entrada (PDF / PNG / JPG / TIFF / BMP / WebP)
 | Motores | `engines/` | Router (`auto`/`digital`/`ocr`/`docling`), Docling CPU, RapidOCR, enriquecimiento de fórmulas local (opcional) |
 | IR | `ir/` | Modelo canónico Pydantic + orden de lectura |
 | LaTeX | `latex/` | Escape, preámbulo, emisor, plantillas |
-| Verificación | `verify/` | Compilar y reparar errores (M3) |
+| Verificación | `verify/` | Compilación con Tectonic, parseo de errores, autofix, caché TeX offline |
 | Modelos | `models/` | Catálogo, descarga verificada, manifiesto SHA-256, modo offline |
 | API | `api/` | FastAPI para el shell de escritorio (M4) |
 | CLI | `cli.py` | Interfaz de terminal (`convert`, `info`, `version`, `models …`) |
@@ -72,6 +72,25 @@ Notas de implementación:
 - El motor Docling nunca descarga modelos: fija `HF_HUB_OFFLINE=1` y
   `TRANSFORMERS_OFFLINE=1`, apunta `artifacts_path` a `<models_dir>/docling` y
   desactiva servicios remotos y enriquecimientos que no se usan.
+
+## Verificación y autofix (M3)
+
+- `compile_tex()` ejecuta Tectonic en un subproceso con `TECTONIC_CACHE_DIR`
+  apuntando a `<cache_dir>/tectonic` (override `LATEXSCANNER_TEX_CACHE`), por
+  lo que la caché es independiente de la del sistema y se puede copiar o
+  precalentar. Con `offline=True` pasa `--only-cached` y no usa la red.
+- Los errores se normalizan a `CompileError` (archivo, línea, tipo, mensaje) y
+  se muestran sin volcar el texto completo del documento.
+- Autofix en dos fases: arreglos deterministas antes de compilar (paquetes
+  según comandos/entornos, balanceo de entornos) y arreglos guiados por el
+  diagnóstico de Tectonic (escapes en la línea afectada, Unicode no soportado,
+  entornos desconocidos, paquetes implicados por comandos no definidos).
+- Límite de rondas configurable (`--max-rounds`); si no compila, se conservan
+  los diagnósticos estructurados y el `.tex` con los arreglos aplicados.
+- `latexscanner cache warm` compila plantillas de calentamiento (todos los
+  paquetes del emisor + artículo plano con Computer Modern) para preparar un
+  equipo con red antes de pasar a uno aislado; `cache status` informa del
+  tamaño y de Tectonic disponible.
 
 ## Modelo de datos (IR)
 
@@ -135,3 +154,6 @@ La detección es automática, con override manual en la configuración.
   las líneas; puede fallar en diseños muy decorativos.
 - El modo `faithful` reproduce posiciones y saltos de página, pero no fuentes
   ni colores exactos, y no soporta tablas o figuras que se salgan de la página.
+- El autofix cubre errores estructurales/paquetes/escapes habituales; comandos
+  desconocidos inventados por un OCR de fórmulas siguen requiriendo revisión
+  manual (se informa del error estructurado).

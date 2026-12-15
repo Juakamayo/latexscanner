@@ -5,13 +5,14 @@
 LaTeXScanner está pensado para documentos delicados: no envía nada a la nube, no
 usa APIs externas y está diseñado para funcionar en un portátil sin GPU.
 
-> **Estado: M2 (alpha).** Convierte **PDFs digitales** (con capa de texto),
+> **Estado: M3 (alpha).** Convierte **PDFs digitales** (con capa de texto),
 > **PDFs escaneados** e **imágenes** (PNG, JPG, TIFF, BMP, WebP) en `.tex`:
 > títulos, secciones, párrafos, listas, **tablas** (`booktabs`/`tabularx`),
 > **figuras** recortadas (`\includegraphics`), **leyendas** y **fórmulas**
 > (`equation`, con OCR local opcional pix2tex). Tres modos de salida
-> (`hybrid`, `semantic`, `faithful`) y orden de lectura para columnas
-> múltiples. Consulta el [roadmap](docs/roadmap.md).
+> (`hybrid`, `semantic`, `faithful`), orden de lectura para columnas múltiples
+> y **verificación con Tectonic + autofix + caché TeX offline**. Consulta el
+> [roadmap](docs/roadmap.md).
 
 ## ¿Por qué otro conversor?
 
@@ -25,10 +26,14 @@ JSON. LaTeXScanner añade la pieza que falta: un **modelo intermedio propio**
 
 ## Privacidad
 
-- Sin red en tiempo de ejecución: la conversión nunca descarga nada.
+- Sin red en tiempo de ejecución: la conversión nunca descarga nada. La
+  verificación con Tectonic usa una caché local propia; `--offline` (o
+  `LATEXSCANNER_OFFLINE=1`) impide cualquier descarga de paquetes TeX.
 - Sin telemetría.
 - Modelos descargados solo de forma explícita (`latexscanner models download`),
   con manifiesto SHA-256 verificable e importación offline desde un ZIP.
+- La caché TeX se precalienta explícitamente con `latexscanner cache warm`
+  para equipos air-gapped.
 - El motor Docling fuerza `HF_HUB_OFFLINE=1` / `TRANSFORMERS_OFFLINE=1` y usa
   únicamente los modelos locales.
 - Ver [docs/privacy.md](docs/privacy.md).
@@ -82,6 +87,15 @@ uv run latexscanner convert foto.png -o salida/
 uv run latexscanner convert escaneado.pdf -o salida/ --engine docling --dpi 250
 uv run latexscanner convert foto.jpg -o salida/ --engine ocr
 
+# Verificar con Tectonic y aplicar autofix (requiere tectonic en PATH)
+uv run latexscanner convert documento.pdf -o salida/ --verify
+
+# Verificación completamente offline con la caché TeX precalentada
+uv run latexscanner convert documento.pdf -o salida/ --verify --offline
+
+# Reparar y compilar un .tex existente
+uv run latexscanner verify salida/main.tex --offline
+
 # Inspeccionar qué estructura se detecta (tipo, confianza, texto)
 uv run latexscanner info escaneado.pdf
 
@@ -93,6 +107,10 @@ uv run latexscanner convert documento.pdf -o salida/ --mode faithful
 uv run latexscanner models list
 uv run latexscanner models verify
 uv run latexscanner models remove docling
+
+# Caché TeX para air-gapped: precalentar una vez con red y consultar estado
+uv run latexscanner cache warm
+uv run latexscanner cache status
 ```
 
 Motores disponibles con `--engine`:
@@ -111,7 +129,24 @@ Salida:
 ```
 salida/
 ├─ main.tex
-└─ assets/          # figuras recortadas (si las hay)
+├─ assets/          # figuras recortadas (si las hay)
+└─ main.pdf         # si se verifica con --verify
+```
+
+Verificación y autofix (requiere [Tectonic](https://tectonic-typesetting.github.io/) en `PATH` o en `LATEXSCANNER_TECTONIC`):
+
+- `--verify` / `latexscanner verify` compila y corrige paquetes faltantes,
+  entornos sin cerrar o desparejados, escapes problemáticos (`&`, `#`, `_`, `^`)
+  y caracteres Unicode no soportados, reintentando hasta 3 rondas
+  (`--max-rounds`).
+- La caché de paquetes TeX es propia (`%LOCALAPPDATA%\latexscanner\cache\tectonic`
+  o `~/.local/share/latexscanner/cache/tectonic`, override
+  `LATEXSCANNER_TEX_CACHE`). `latexscanner cache warm` la precalienta con red;
+  `--offline` o `LATEXSCANNER_OFFLINE=1` compilan con `--only-cached`.
+- Sin verificar, el `.tex` generado también se puede compilar a mano:
+
+```bash
+tectonic -X compile salida/main.tex
 ```
 
 Modos de salida:
@@ -121,12 +156,6 @@ Modos de salida:
 | `hybrid` (defecto) | Estructura semántica + flotantes `figure`/`table` con `\caption` y ecuaciones numeradas |
 | `semantic` | Sin flotantes: bloques `center` con leyenda en cursiva y `equation*` |
 | `faithful` | Posición absoluta de cada bloque con `textpos` sobre el tamaño de página original (`\TPGrid{1000}{1000}`) |
-
-Compilar el resultado (opcional, requiere [Tectonic](https://tectonic-typesetting.github.io/)):
-
-```bash
-tectonic -X compile salida/main.tex
-```
 
 ## Arquitectura
 
@@ -160,10 +189,12 @@ uv run pytest
 ## English summary
 
 **LaTeXScanner** is an offline, privacy-first tool that turns documents into
-compilable LaTeX. Current status: M2 (digital PDFs, scanned PDFs and images →
+compilable LaTeX. Current status: M3 (digital PDFs, scanned PDFs and images →
 `.tex` with sections, lists, tables, figures, captions and formulas; local OCR
 and Docling CPU engines; `hybrid`, `semantic` and `faithful` output modes;
-multi-column reading order). No network access at runtime; models (including
-the optional pix2tex formula model) are downloaded only on request with a
-verifiable SHA-256 manifest or imported offline from a ZIP. See
+multi-column reading order; Tectonic verification with iterative autofix and a
+pre-warmable offline TeX package cache). No network access at runtime; models
+(including the optional pix2tex formula model) are downloaded only on request
+with a verifiable SHA-256 manifest or imported offline from a ZIP, and
+`--offline`/`cache warm` cover air-gapped TeX verification. See
 [docs/architecture.md](docs/architecture.md) for details.

@@ -7,9 +7,11 @@ en esta etapa.
 ## Garantías
 
 1. **Sin red en tiempo de ejecución.** El pipeline de conversión no realiza
-   peticiones HTTP, ni de telemetría, ni de licencias, ni de modelos. La única
-   operación que usa la red es `latexscanner models download`, que el usuario
-   ejecuta explícitamente.
+   peticiones HTTP, ni de telemetría, ni de licencias, ni de modelos. Las
+   únicas operaciones que usan la red son explícitas del usuario:
+   `latexscanner models download ...`, `latexscanner cache warm` y la primera
+   verificación con Tectonic si algún paquete TeX no está en la caché local
+   (evitable con `--offline` o `LATEXSCANNER_OFFLINE=1` tras `cache warm`).
 2. **Sin servicios cloud.** No se usa ninguna API externa (OpenAI, Google,
    Azure, etc.).
 3. **Modelos locales y explícitos.** Cualquier modelo se descarga solo cuando
@@ -39,7 +41,9 @@ en esta etapa.
 | `latexscanner models download docling` | Sí (explícito) | Usa Hugging Face a través de Docling; después escribe `manifest.json` con SHA-256 y `models verify` comprueba la integridad |
 | `latexscanner models download formula` | Sí (explícito) | Descarga `weights.pth` e `image_resizer.pth` de GitHub Releases (pix2tex); verifica SHA-256 y escribe manifiesto |
 | Reconocimiento de fórmulas (pix2tex) | No | Carga únicamente `<models_dir>/formula`; `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` y `no_cuda=True` |
-| Tectonic (M3) | Sí, la primera vez | descarga paquetes TeX; se puede pre-poblar |
+| Tectonic (`verify`, `--verify`) | Solo si falta un paquete en caché | Tectonic descarga paquetes TeX la primera vez; `--offline` / `LATEXSCANNER_OFFLINE=1` pasa `--only-cached` y no toca la red |
+| `latexscanner cache warm` | Sí (explícito) | Precalienta la caché TeX propia (`TECTONIC_CACHE_DIR=<cache_dir>/tectonic`) para uso air-gapped; después `cache status` informa del contenido |
+| Diagnósticos de compilación | No | La CLI muestra error, archivo y línea estructurados; no vuelca el contenido del documento ni la salida cruda del motor |
 | Tauri (M4) | No | shell local, sin updater automático |
 
 ## Checklist air-gapped
@@ -51,7 +55,13 @@ en esta etapa.
       `~/.local/share/latexscanner/models` (Linux) al equipo aislado, o
       empaquetarla en un ZIP e importarla con `latexscanner models import`.
 - [ ] Comprobar la integridad con `latexscanner models verify`.
-- [ ] Pre-poblar la caché de Tectonic (`tectonic -X compile` una vez con red).
+- [ ] Pre-poblar la caché de paquetes TeX con red (`latexscanner cache warm` o
+      `tectonic -X compile` de una plantilla) y copiar
+      `%LOCALAPPDATA%\latexscanner\cache\tectonic` (Windows) o
+      `~/.local/share/latexscanner/cache/tectonic` (Linux), o fijar
+      `LATEXSCANNER_TEX_CACHE` a una ruta compartida.
+- [ ] Verificar con `--offline` (o `LATEXSCANNER_OFFLINE=1`) para comprobar que
+      no se requiere red.
 - [ ] Verificar con `latexscanner doctor` que no falta nada (M5).
 - [ ] Ejecutar sin red y comprobar que la conversión funciona (incluida una
       prueba con `HF_HUB_OFFLINE=1`, que Docling ya fuerza).
@@ -62,7 +72,7 @@ en esta etapa.
 |---|---|---|
 | `<salida>/main.tex` | Resultado de la conversión | Sí |
 | `<salida>/assets/` | Figuras recortadas (y leyendas/imágenes asociadas) | Sí |
-| `%LOCALAPPDATA%\latexscanner\cache` | Renders temporales | Sí |
+| `%LOCALAPPDATA%\latexscanner\cache` | Renders temporales y caché TeX (`cache/tectonic`) | Sí |
 | `%LOCALAPPDATA%\latexscanner\models` | Modelos descargados e importados (`manifest.json` incluido) | Sí (se re-descargan) |
 
 No se crea ningún archivo fuera de la carpeta de salida y las rutas de datos de

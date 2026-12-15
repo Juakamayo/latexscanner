@@ -7,7 +7,7 @@ Cada hito tiene un criterio de aceptación verificable.
 | **M0** | Scaffold, CLI, IR, PDF digital → `.tex`, tests, CI | `latexscanner convert x.pdf` genera un `.tex` que compila, en Windows y Linux | ✅ |
 | **M1** | Docling CPU + clasificador + model manager | PDFs escaneados producen IR con bboxes y tipos de bloque | ✅ |
 | **M2** | Emisor híbrido: secciones, listas, tablas, figuras, fórmulas | ≥80 % de los fixtures compila; CER < 2 % en PDFs digitales | ✅ |
-| **M3** | Verificación con Tectonic + autofix + caché offline | Errores de compilación < 10 % tras autofix | ⏳ |
+| **M3** | Verificación con Tectonic + autofix + caché offline | Errores de compilación < 10 % tras autofix | ✅ |
 | **M4** | App Tauri + API + drag & drop + revisión lado a lado | Flujo completo sin terminal | ⏳ |
 | **M5** | Tiers + fallback VLM + benchmark | Métricas publicadas por tier | ⏳ |
 | **M6** | Instaladores MSI/AppImage + docs + demo | Instalación limpia sin Python | ⏳ |
@@ -65,11 +65,35 @@ Cada hito tiene un criterio de aceptación verificable.
 - Tests: CER < 2 % en PDFs digitales, tablas/figuras/fórmulas, columnas
   múltiples, modos de salida y compilación con Tectonic (omitida si falta).
 
-### M3 — Verificación
+### M3 — Verificación ✅
 
-- Compilar con Tectonic y parsear errores.
-- Autofix: paquetes faltantes, escapes, entornos sin cerrar.
-- Caché de paquetes TeX pre-poblada para uso air-gapped.
+- Compilador Tectonic (`verify/compiler.py`):
+  - `compile_tex` ejecuta `tectonic -X compile` con la caché propia
+    (`TECTONIC_CACHE_DIR`) y soporta `--offline` (`--only-cached`).
+  - Parseo estructurado de errores (`CompileError`: archivo, línea, tipo,
+    paquete/entorno/carácter) a partir de la salida de Tectonic/XeTeX.
+  - Binario configurable con `LATEXSCANNER_TECTONIC` o `PATH`.
+- Autofix iterativo (`verify/autofix.py`):
+  - Añade paquetes faltantes según comandos/entornos usados (`graphicx`,
+    `booktabs`, `tabularx`, `array`, `amsmath`, `textpos`, `geometry`,
+    `hyperref`...).
+  - Cierra entornos abiertos, corrige `\end` desparejados y elimina sobrantes.
+  - Escapa `&`, `#`, `_`, `^` en la línea señalada por el error (respetando
+    comentarios y matemáticas en línea), sustituye caracteres Unicode no
+    soportados y desenvuelve entornos desconocidos.
+  - Reintenta hasta `--max-rounds` (3 por defecto) y escribe el `.tex` corregido.
+- CLI:
+  - `latexscanner verify archivo.tex [--offline] [--max-rounds N]`.
+  - `latexscanner convert ... --verify [--offline]`.
+  - Grupo `latexscanner cache status|warm`: estado de la caché TeX y
+    precalentado explícito (con red) para uso air-gapped.
+  - Variable `LATEXSCANNER_OFFLINE=1` fuerza verificación sin red; la caché se
+    puede ubicar con `LATEXSCANNER_TEX_CACHE`.
+- `verify/cache.py`: plantillas que ejercitan todos los paquetes del emisor y
+  un artículo plano con Computer Modern; el precalentado deja caché utilizable
+  con `--only-cached`.
+- Tests unitarios (sin Tectonic) + integración real con Tectonic (`-m latex`)
+  que verifican autofix, compilación offline y CLI.
 
 ### M4 — Escritorio
 
