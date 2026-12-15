@@ -1,0 +1,18 @@
+LaTeXScanner
+Copyright 2026 Juakamayo
+
+This product includes software developed as part of the LaTeXScanner project.
+
+Third-party components keep their own licenses; the main runtime dependencies
+are all permissive (MIT/BSD/Apache-2.0):
+
+- pydantic (MIT)
+- typer (MIT)
+- rich (MIT)
+- pdfplumber (MIT)
+- pdfminer.six (MIT)
+- pypdfium2 (Apache-2.0 / BSD-3-Clause)
+- pypdf (BSD-3-Clause)
+
+Future recognition engines will be documented here with their licenses before
+being enabled by default.
