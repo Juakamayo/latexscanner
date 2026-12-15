@@ -192,9 +192,20 @@ class DoclingEngine(Engine):
             if block_type is BlockType.TABLE:
                 try:
                     text = item.export_to_markdown(doc=source).strip()
+                except Exception:
+                    text = ""
+                try:
                     data["html"] = item.export_to_html(doc=source)
                 except Exception:
                     data["has_table"] = True
+                grid = getattr(getattr(item, "data", None), "grid", None)
+                if grid:
+                    rows = [
+                        [str(getattr(cell, "text", "") or "").strip() for cell in row]
+                        for row in grid
+                    ]
+                    if any(any(cell for cell in row) for row in rows):
+                        data["rows"] = rows
             elif block_type is BlockType.FIGURE and assets_dir is not None:
                 try:
                     image = item.get_image(source)

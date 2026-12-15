@@ -44,6 +44,20 @@ def installed_bytes(spec: ModelSpec) -> int:
     return sum(path.stat().st_size for path in root.rglob("*") if path.is_file())
 
 
+_FORMULA_ASSETS = (
+    (
+        "weights.pth",
+        "https://github.com/lukas-blecher/LaTeX-OCR/releases/download/v0.0.1/weights.pth",
+        "a63d9141c53d266cb682fb5a8bd83bd5cbe283145e0e78ebdc0f895195a1dfaa",
+    ),
+    (
+        "image_resizer.pth",
+        "https://github.com/lukas-blecher/LaTeX-OCR/releases/download/v0.0.1/image_resizer.pth",
+        "1c3820659985ad142b526490bb25c23d977176ac2073591b3bddada692718458",
+    ),
+)
+
+
 def download_bundle(spec: ModelSpec, *, progress: bool = True) -> Path:
     """Download a model bundle into the local models directory."""
 
@@ -53,6 +67,22 @@ def download_bundle(spec: ModelSpec, *, progress: bool = True) -> Path:
         raise ModelInstallError(
             f"'{spec.id}' viene incluido en el paquete Python. Instálalo con: uv sync --extra ocr"
         )
+
+    if spec.id == "formula":
+        target = install_path(spec)
+        target.mkdir(parents=True, exist_ok=True)
+        for name, url, expected_sha in _FORMULA_ASSETS:
+            destination = target / name
+            if destination.is_file() and sha256_file(destination) == expected_sha:
+                continue
+            try:
+                download_file(url, destination, sha256=expected_sha)
+            except ModelInstallError as exc:
+                raise ModelInstallError(f"Fallo al descargar '{spec.id}': {exc}") from exc
+        if not is_installed(spec):
+            raise ModelInstallError(f"La descarga de '{spec.id}' no produjo archivos.")
+        write_manifest(target, spec.id)
+        return target
 
     if spec.id == "docling":
         try:

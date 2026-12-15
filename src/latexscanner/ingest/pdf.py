@@ -1,11 +1,13 @@
-"""Digital-PDF extraction: text layer -> IR.
+"""Digital-PDF extraction: text layer, ruled tables and embedded figures -> IR.
 
-Scanned PDFs (no text layer) are rejected here; OCR engines land in M1.
+Scanned PDFs (no text layer) are rejected here and routed to OCR/Docling.
 """
 
 from __future__ import annotations
 
+import re
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from statistics import mode
 from typing import Any
@@ -14,7 +16,7 @@ import pdfplumber
 
 from latexscanner.errors import UnsupportedDocumentError
 from latexscanner.ingest.classify import detect_doc_type, detect_language, is_digital
-from latexscanner.ir.reading_order import sort_blocks
+from latexscanner.ir.reading_order import layout_order
 from latexscanner.ir.schema import (
     BBox,
     Block,
@@ -26,6 +28,13 @@ from latexscanner.ir.schema import (
     Page,
     TextStyle,
 )
+
+_CAPTION_RE = re.compile(
+    r"^(figura|figure|fig\.|tabla|table|cuadro|gr[aá]fico|chart)\s+[0-9]+[a-z]?\b",
+    re.IGNORECASE,
+)
+_MATH_FONT_MARKERS = ("cmmi", "cmsy", "cmex", "msbm", "symbol", "mtmi", "mtsy", "stix", "math")
+_MATH_SYMBOLS = "=+-*/^_()∑∫√≤≥≠≈∞"
 
 
 @dataclass
@@ -76,84 +85,128 @@ def _to_chars(raw: list[dict[str, Any]]) -> list[_Char]:
     return chars
 
 
+def _line_from_chars(chars: list[_Char]) -> _Line:
+    text = "".join(char.text for char in chars)
+    fontname = mode(char.fontname for char in chars)
+    size = mode(round(char.size, 1) for char in chars)
+    lowered = fontname.lower()
+    return _Line(
+        text=text,
+        x0=min(char.x0 for char in chars),
+        x1=max(char.x1 for char in chars),
+        top=min(char.top for char in chars),
+        bottom=max(char.bottom for char in chars),
+        size=float(size),
+        fontname=fontname,
+        bold="bold" in lowered or "black" in lowered,
+        italic="italic" in lowered or "oblique" in lowered,
+    )
+
+
 def _group_lines(chars: list[_Char]) -> list[_Line]:
-    """Group characters into visual lines using vertical proximity."""
+    """Group characters into line fragments, splitting at wide vertical gutters."""
 
     if not chars:
         return []
 
     chars.sort(key=lambda char: (round(char.top, 1), char.x0))
-    groups: list[list[_Char]] = []
+    rows: list[list[_Char]] = []
 
     for char in chars:
-        for group in groups:
-            reference = group[0]
+        for row in rows:
+            reference = row[0]
             tolerance = max(reference.size, char.size) * 0.45
             if abs(reference.top - char.top) <= tolerance:
-                group.append(char)
+                row.append(char)
                 break
         else:
-            groups.append([char])
+            rows.append([char])
 
     lines: list[_Line] = []
-    for group in groups:
-        group.sort(key=lambda char: char.x0)
-        text = "".join(char.text for char in group)
-        if not text.strip():
-            continue
-        fontname = mode(char.fontname for char in group)
-        size = mode(round(char.size, 1) for char in group)
-        lowered = fontname.lower()
-        lines.append(
-            _Line(
-                text=text,
-                x0=min(char.x0 for char in group),
-                x1=max(char.x1 for char in group),
-                top=min(char.top for char in group),
-                bottom=max(char.bottom for char in group),
-                size=float(size),
-                fontname=fontname,
-                bold="bold" in lowered or "black" in lowered,
-                italic="italic" in lowered or "oblique" in lowered,
-            )
-        )
+    for row in rows:
+        row.sort(key=lambda char: char.x0)
+        fragment: list[_Char] = [row[0]]
+        for previous, char in pairwise(row):
+            limit = max(12.0, max(previous.size, char.size) * 1.5)
+            if char.x0 - previous.x1 > limit:
+                lines.append(_line_from_chars(fragment))
+                fragment = []
+            fragment.append(char)
+        lines.append(_line_from_chars(fragment))
 
     lines.sort(key=lambda line: (line.top, line.x0))
     return lines
 
 
-def _merge_lines(lines: list[_Line]) -> list[_Line]:
-    """Merge hard-wrapped lines that belong to the same paragraph."""
+def _looks_like_formula(line: _Line, page_width: float) -> bool:
+    """Heuristic for a display formula in a born-digital PDF."""
 
-    merged: list[_Line] = []
-    for line in lines:
-        if not merged:
-            merged.append(line)
-            continue
+    text = line.text.strip()
+    if not text or len(text) > 120:
+        return False
+    lowered = line.fontname.lower()
+    if any(marker in lowered for marker in _MATH_FONT_MARKERS) and any(
+        symbol in text for symbol in _MATH_SYMBOLS
+    ):
+        return True
+    if "=" not in text and not any(symbol in text for symbol in "∑∫√≤≥≠≈∞"):
+        return False
+    if len(text) > 80 or text.endswith("."):
+        return False
+    words = re.findall(r"[A-Za-zÁÉÍÓÚÜÑáéíóúüñ]{3,}", text)
+    if len(words) > 3:
+        return False
+    center = (line.x0 + line.x1) / 2.0
+    return abs(center - page_width / 2.0) <= page_width * 0.18
 
-        previous = merged[-1]
-        same_style = abs(previous.size - line.size) < 0.6
-        # ``previous.bottom`` tracks the bottom of the *last* absorbed line, so
-        # the gap measures leading, not the height of the whole paragraph.
-        vertical_gap = line.top - previous.bottom
-        continues = vertical_gap <= previous.size * 0.9
 
-        if same_style and continues and not starts_block(line.text):
-            joiner = "" if previous.text.endswith("-") and not previous.text.endswith("--") else " "
-            merged[-1] = _Line(
-                text=previous.text + joiner + line.text.lstrip(),
-                x0=min(previous.x0, line.x0),
-                x1=max(previous.x1, line.x1),
-                top=previous.top,
-                bottom=max(previous.bottom, line.bottom),
-                size=previous.size,
-                fontname=previous.fontname,
-                bold=previous.bold,
-                italic=previous.italic,
-            )
+def _is_caption(text: str, line: _Line, special_boxes: list[BBox]) -> bool:
+    if not special_boxes or len(text) > 250 or not _CAPTION_RE.match(text):
+        return False
+    for box in special_boxes:
+        if line.top >= box.y1 - 2:
+            gap = line.top - box.y1
+        elif line.bottom <= box.y0 + 2:
+            gap = box.y0 - line.bottom
         else:
-            merged.append(line)
-    return merged
+            gap = 0.0
+        if gap <= 72:
+            return True
+    return False
+
+
+def _try_merge(previous: _Line, line: _Line, page_width: float) -> _Line | None:
+    """Merge two adjacent line fragments when they belong to the same paragraph."""
+
+    if starts_block(line.text) or starts_block(previous.text):
+        return None
+    if _CAPTION_RE.match(line.text.strip()) or _CAPTION_RE.match(previous.text.strip()):
+        return None
+    if _looks_like_formula(line, page_width) or _looks_like_formula(previous, page_width):
+        return None
+    if abs(previous.size - line.size) >= 0.6:
+        return None
+    vertical_gap = line.top - previous.bottom
+    if vertical_gap > previous.size * 0.9:
+        return None
+    if line.top < previous.top - previous.size * 0.5:
+        return None
+    overlap = min(previous.x1, line.x1) - max(previous.x0, line.x0)
+    min_width = max(min(previous.x1 - previous.x0, line.x1 - line.x0), 1.0)
+    if overlap < 0.25 * min_width:
+        return None
+    joiner = "" if previous.text.endswith("-") and not previous.text.endswith("--") else " "
+    return _Line(
+        text=previous.text + joiner + line.text.lstrip(),
+        x0=min(previous.x0, line.x0),
+        x1=max(previous.x1, line.x1),
+        top=previous.top,
+        bottom=max(previous.bottom, line.bottom),
+        size=previous.size,
+        fontname=previous.fontname,
+        bold=previous.bold,
+        italic=previous.italic,
+    )
 
 
 def starts_block(text: str) -> bool:
@@ -198,6 +251,8 @@ def _classify_line(
     levels: list[float],
     page_index: int,
     page_height: float,
+    page_width: float,
+    special_boxes: list[BBox],
 ) -> tuple[BlockType, int | None]:
     text = line.text.strip()
     at_top = line.top < page_height * 0.05
@@ -207,6 +262,8 @@ def _classify_line(
         return BlockType.HEADER, None
     if at_bottom and len(text) <= 80:
         return BlockType.PAGE_NUMBER if text.replace(" ", "").isdigit() else BlockType.FOOTER, None
+    if _is_caption(text, line, special_boxes):
+        return BlockType.CAPTION, None
 
     size = round(line.size, 1)
     if size >= body * 1.6 and len(text) <= 120:
@@ -214,6 +271,8 @@ def _classify_line(
     if size >= body * 1.15 and size in levels:
         level = min(levels.index(size) + 1, 3)
         return BlockType.SECTION, level
+    if _looks_like_formula(line, page_width):
+        return BlockType.FORMULA, None
     if starts_block(text):
         return BlockType.LIST_ITEM, None
     return BlockType.PARAGRAPH, None
@@ -223,48 +282,162 @@ def _clean_text(text: str) -> str:
     return " ".join(text.split())
 
 
+def _extract_tables(
+    page: Any, width: float, height: float
+) -> tuple[list[Block], list[tuple[float, float, float, float]]]:
+    blocks: list[Block] = []
+    bboxes: list[tuple[float, float, float, float]] = []
+    try:
+        tables = page.find_tables()
+    except Exception:
+        tables = []
+    for table in tables:
+        try:
+            raw_rows = table.extract()
+            raw_bbox = table.bbox
+        except Exception:
+            continue
+        rows: list[list[str]] = []
+        for raw_row in raw_rows:
+            cells = [_clean_text(str(cell)) if cell is not None else "" for cell in raw_row]
+            if any(cells):
+                rows.append(cells)
+        if not rows or max(len(row) for row in rows) < 2:
+            continue
+        x0, top, x1, bottom = (float(value) for value in raw_bbox)
+        x0, x1 = sorted((max(0.0, x0), min(width, x1)))
+        top, bottom = sorted((max(0.0, top), min(height, bottom)))
+        if x1 <= x0 or bottom <= top:
+            continue
+        text = " ".join(cell for row in rows for cell in row if cell)
+        blocks.append(
+            Block(
+                id="",
+                type=BlockType.TABLE,
+                text=text,
+                bbox=BBox(x0=x0, y0=top, x1=x1, y1=bottom),
+                source=BlockSource.DIGITAL,
+                data={"rows": rows},
+            )
+        )
+        bboxes.append((x0, top, x1, bottom))
+    return blocks, bboxes
+
+
+def _extract_figures(page: Any, page_index: int, width: float, height: float) -> list[Block]:
+    blocks: list[Block] = []
+    seen: set[tuple[float, float, float, float]] = set()
+    for raw in getattr(page, "images", []) or []:
+        try:
+            x0 = float(raw.get("x0", 0.0))
+            x1 = float(raw.get("x1", 0.0))
+            top = float(raw.get("top", raw.get("y0", 0.0)))
+            bottom = float(raw.get("bottom", raw.get("y1", 0.0)))
+        except (TypeError, ValueError):
+            continue
+        x0, x1 = sorted((max(0.0, x0), min(width, x1)))
+        top, bottom = sorted((max(0.0, top), min(height, bottom)))
+        if x1 - x0 < 4 or bottom - top < 4:
+            continue
+        key = (round(x0, 1), round(top, 1), round(x1, 1), round(bottom, 1))
+        if key in seen:
+            continue
+        seen.add(key)
+        blocks.append(
+            Block(
+                id="",
+                type=BlockType.FIGURE,
+                text="",
+                bbox=BBox(x0=x0, y0=top, x1=x1, y1=bottom),
+                source=BlockSource.DIGITAL,
+                data={"page": page_index},
+            )
+        )
+    return blocks
+
+
+def _inside_table(char: _Char, table_bboxes: list[tuple[float, float, float, float]]) -> bool:
+    cx = (char.x0 + char.x1) / 2.0
+    cy = (char.top + char.bottom) / 2.0
+    return any(
+        x0 - 0.5 <= cx <= x1 + 0.5 and y0 - 0.5 <= cy <= y1 + 0.5 for x0, y0, x1, y1 in table_bboxes
+    )
+
+
 def _extract_page(page: Any, index: int) -> tuple[Page, int]:
     width = float(page.width)
     height = float(page.height)
     raw_chars = page.chars or []
-    lines = _group_lines(_to_chars(raw_chars))
-    merged = _merge_lines(lines)
 
-    body = _body_size(merged)
-    levels = _heading_levels(merged, body, index)
+    tables, table_bboxes = _extract_tables(page, width, height)
+    figures = _extract_figures(page, index, width, height)
+    remaining = [char for char in _to_chars(raw_chars) if not _inside_table(char, table_bboxes)]
+    lines = _group_lines(remaining)
+
+    items: list[_Line | Block] = [*lines, *tables, *figures]
+    ordered = layout_order(items, lambda item: item.bbox)
+
+    merged_items: list[_Line | Block] = []
+    for item in ordered:
+        if isinstance(item, Block):
+            merged_items.append(item)
+            continue
+        if merged_items and isinstance(merged_items[-1], _Line):
+            merged = _try_merge(merged_items[-1], item, width)
+            if merged is not None:
+                merged_items[-1] = merged
+                continue
+        merged_items.append(item)
+
+    merged_lines = [item for item in merged_items if isinstance(item, _Line)]
+    body = _body_size(merged_lines)
+    levels = _heading_levels(merged_lines, body, index)
+    special_boxes = [
+        item.bbox for item in merged_items if isinstance(item, Block) and item.bbox is not None
+    ]
 
     blocks: list[Block] = []
-    for order, line in enumerate(merged):
+    sequence = 0
+    for item in merged_items:
+        if isinstance(item, Block):
+            sequence += 1
+            item.id = f"p{index + 1}-b{sequence}"
+            item.reading_order = sequence - 1
+            blocks.append(item)
+            continue
+        text = _clean_text(item.text)
+        if not text:
+            continue
         block_type, level = _classify_line(
-            line,
+            item,
             body=body,
             levels=levels,
             page_index=index,
             page_height=height,
+            page_width=width,
+            special_boxes=special_boxes,
         )
-        text = _clean_text(line.text)
-        if not text:
-            continue
+        sequence += 1
         blocks.append(
             Block(
-                id=f"p{index + 1}-b{order + 1}",
+                id=f"p{index + 1}-b{sequence}",
                 type=block_type,
                 text=text,
-                bbox=line.bbox,
+                bbox=item.bbox,
                 level=level,
                 style=TextStyle(
-                    font_name=line.fontname,
-                    font_size=line.size,
-                    bold=line.bold,
-                    italic=line.italic,
-                    monospace="courier" in line.fontname.lower(),
+                    font_name=item.fontname,
+                    font_size=item.size,
+                    bold=item.bold,
+                    italic=item.italic,
+                    monospace="courier" in item.fontname.lower(),
                 ),
+                reading_order=sequence - 1,
                 source=BlockSource.DIGITAL,
             )
         )
 
-    ordered = sort_blocks(blocks)
-    return Page(index=index, width=width, height=height, blocks=ordered), len(raw_chars)
+    return Page(index=index, width=width, height=height, blocks=blocks), len(raw_chars)
 
 
 _PLACEHOLDER_METADATA = {"untitled", "anonymous", "unknown", "none", "sin t\u00edtulo"}

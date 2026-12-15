@@ -5,12 +5,13 @@
 LaTeXScanner está pensado para documentos delicados: no envía nada a la nube, no
 usa APIs externas y está diseñado para funcionar en un portátil sin GPU.
 
-> **Estado: M1 (alpha).** Convierte **PDFs digitales** (con capa de texto),
+> **Estado: M2 (alpha).** Convierte **PDFs digitales** (con capa de texto),
 > **PDFs escaneados** e **imágenes** (PNG, JPG, TIFF, BMP, WebP) en `.tex`:
-> títulos, secciones, párrafos, listas y escape correcto de caracteres
-> especiales. Los motores de OCR y layout (RapidOCR y Docling CPU) producen el
-> IR con bboxes, confianza y tipo de bloque. Tablas, figuras y fórmulas llegan
-> en M2. Consulta el [roadmap](docs/roadmap.md).
+> títulos, secciones, párrafos, listas, **tablas** (`booktabs`/`tabularx`),
+> **figuras** recortadas (`\includegraphics`), **leyendas** y **fórmulas**
+> (`equation`, con OCR local opcional pix2tex). Tres modos de salida
+> (`hybrid`, `semantic`, `faithful`) y orden de lectura para columnas
+> múltiples. Consulta el [roadmap](docs/roadmap.md).
 
 ## ¿Por qué otro conversor?
 
@@ -48,6 +49,9 @@ uv sync --extra ocr
 
 # Stack CPU completo: OCR + Docling (layout y tablas)
 uv sync --extra cpu
+
+# Reconocimiento opcional de fórmulas (pix2tex / LaTeX-OCR)
+uv sync --extra formula
 ```
 
 Los modelos de Docling (~730 MB) no se descargan al instalar:
@@ -58,6 +62,9 @@ uv run latexscanner models download docling
 
 # Alternativa air-gapped: copiar un ZIP de modelos e importarlo sin conexión
 uv run latexscanner models import modelos.zip
+
+# Modelo opcional de fórmulas (~117 MB, requiere --extra formula)
+uv run latexscanner models download formula
 ```
 
 ## Uso
@@ -78,8 +85,9 @@ uv run latexscanner convert foto.jpg -o salida/ --engine ocr
 # Inspeccionar qué estructura se detecta (tipo, confianza, texto)
 uv run latexscanner info escaneado.pdf
 
-# Modo de salida (M1: hybrid == semantic)
+# Modo de salida: hybrid (defecto), semantic o faithful
 uv run latexscanner convert documento.pdf -o salida/ --mode semantic
+uv run latexscanner convert documento.pdf -o salida/ --mode faithful
 
 # Gestión de modelos locales
 uv run latexscanner models list
@@ -102,8 +110,17 @@ Salida:
 
 ```
 salida/
-└─ main.tex
+├─ main.tex
+└─ assets/          # figuras recortadas (si las hay)
 ```
+
+Modos de salida:
+
+| Modo | Comportamiento |
+|---|---|
+| `hybrid` (defecto) | Estructura semántica + flotantes `figure`/`table` con `\caption` y ecuaciones numeradas |
+| `semantic` | Sin flotantes: bloques `center` con leyenda en cursiva y `equation*` |
+| `faithful` | Posición absoluta de cada bloque con `textpos` sobre el tamaño de página original (`\TPGrid{1000}{1000}`) |
 
 Compilar el resultado (opcional, requiere [Tectonic](https://tectonic-typesetting.github.io/)):
 
@@ -143,9 +160,10 @@ uv run pytest
 ## English summary
 
 **LaTeXScanner** is an offline, privacy-first tool that turns documents into
-compilable LaTeX. Current status: M1 (digital PDFs, scanned PDFs and images →
-`.tex`, with local OCR and Docling CPU engines and an explicit model manager).
-No network access at runtime; models are downloaded only on request with a
-verifiable SHA-256 manifest or imported offline from a ZIP. Tables, figures and
-formulas arrive in M2. See [docs/architecture.md](docs/architecture.md) for
-details.
+compilable LaTeX. Current status: M2 (digital PDFs, scanned PDFs and images →
+`.tex` with sections, lists, tables, figures, captions and formulas; local OCR
+and Docling CPU engines; `hybrid`, `semantic` and `faithful` output modes;
+multi-column reading order). No network access at runtime; models (including
+the optional pix2tex formula model) are downloaded only on request with a
+verifiable SHA-256 manifest or imported offline from a ZIP. See
+[docs/architecture.md](docs/architecture.md) for details.

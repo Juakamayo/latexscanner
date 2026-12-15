@@ -39,6 +39,14 @@ CATALOG: tuple[ModelSpec, ...] = (
         approx_size_bytes=730_000_000,
         description="Layout, estructura de tablas y OCR para el motor Docling.",
     ),
+    ModelSpec(
+        id="formula",
+        display_name="pix2tex / LaTeX-OCR (reconocimiento de fórmulas)",
+        tier="cpu",
+        license="MIT (pix2tex / LaTeX-OCR); pesos en GitHub Releases",
+        approx_size_bytes=121_600_000,
+        description="Convierte recortes de fórmulas en LaTeX; requiere el extra 'formula'.",
+    ),
 )
 
 

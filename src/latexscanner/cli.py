@@ -89,7 +89,9 @@ def convert(
     ] = Path("out"),
     mode: Annotated[
         str,
-        typer.Option("--mode", "-m", help="Modo de salida: hybrid (por defecto) o semantic."),
+        typer.Option(
+            "--mode", "-m", help="Modo de salida: hybrid (por defecto), semantic o faithful."
+        ),
     ] = "hybrid",
     engine: Annotated[str, typer.Option("--engine", "-e", help=ENGINE_HELP)] = "auto",
     dpi: Annotated[int, typer.Option("--dpi", help=DPI_HELP)] = 200,
@@ -99,13 +101,16 @@ def convert(
     try:
         output_mode = OutputMode(mode.lower())
     except ValueError:
-        err_console.print(f"[red]Modo desconocido:[/red] {mode}. Usa 'hybrid' o 'semantic'.")
+        err_console.print(
+            f"[red]Modo desconocido:[/red] {mode}. Usa 'hybrid', 'semantic' o 'faithful'."
+        )
         raise typer.Exit(code=2) from None
 
     try:
+        assets_dir = output / "assets"
         with console.status("Procesando documento..."):
-            document = extract(source, engine=engine, dpi=dpi)
-        result = emit(document, output, output_mode)
+            document = extract(source, engine=engine, dpi=dpi, assets_dir=assets_dir)
+        result = emit(document, output, output_mode, assets_dir=assets_dir)
     except LaTeXScannerError as exc:
         err_console.print(f"[red]No se pudo procesar el documento:[/red] {exc}")
         raise typer.Exit(code=1) from None

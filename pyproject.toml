@@ -25,19 +25,22 @@ dependencies = [
   "pdfplumber>=0.11",
   "pypdfium2>=4.30",
   "pypdf>=5.0",
+  "pillow>=10",
 ]
 
 [project.optional-dependencies]
 # Lightweight OCR for images and scanned PDFs (ONNX Runtime, no PyTorch).
 ocr = [
   "rapidocr>=3.10",
-  "pillow>=10",
 ]
 # Full CPU stack: adds Docling (layout + tables) on top of the OCR engine.
 cpu = [
   "rapidocr>=3.10",
-  "pillow>=10",
   "docling[rapidocr]>=2.159",
+]
+# Optional local formula recognition (pix2tex / LaTeX-OCR) over page crops.
+formula = [
+  "pix2tex>=0.1.4",
 ]
 gpu = []
 
@@ -91,6 +94,8 @@ module = [
   "pypdf.*",
   "reportlab.*",
   "rapidocr.*",
+  "pix2tex.*",
+  "munch.*",
   "numpy.*",
   "docling.*",
   "docling_core.*",

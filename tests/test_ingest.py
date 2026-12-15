@@ -119,3 +119,58 @@ def test_headings_levels_when_title_shares_page(tmp_path: Path) -> None:
         ("Introduccion", 1),
         ("Detalle tecnico", 2),
     ]
+
+
+def test_rich_pdf_extracts_table_figure_caption_and_formula(rich_pdf: Path) -> None:
+    document = extract(rich_pdf)
+    blocks = document.pages[0].blocks
+
+    table = next(block for block in blocks if block.type is BlockType.TABLE)
+    assert table.data["rows"] == [
+        ["Producto", "Unidades", "Precio"],
+        ["Manzanas", "120", "2,50"],
+        ["Peras", "80", "3,10"],
+        ["Total", "200", "5,60"],
+    ]
+    assert table.text.startswith("Producto Unidades Precio")
+
+    figure = next(block for block in blocks if block.type is BlockType.FIGURE)
+    assert figure.bbox is not None
+    assert figure.bbox.width > 200 and figure.bbox.height > 100
+
+    caption = next(block for block in blocks if block.type is BlockType.CAPTION)
+    assert caption.text == "Figura 1: Resultados de ventas."
+
+    formula = next(block for block in blocks if block.type is BlockType.FORMULA)
+    assert formula.text == "E = mc^2"
+
+    types = [block.type for block in blocks]
+    assert (
+        types.index(BlockType.TABLE)
+        < types.index(BlockType.FIGURE)
+        < types.index(BlockType.CAPTION)
+    )
+
+
+def test_two_column_reading_order(two_column_pdf: Path) -> None:
+    document = extract(two_column_pdf)
+    blocks = document.pages[0].blocks
+    texts = [block.text for block in blocks]
+    assert texts[0] == "Articulo en dos columnas"
+    left_heading = texts.index("Izquierda")
+    left_paragraph = next(
+        index
+        for index, text in enumerate(texts)
+        if "primera columna" in text and "varias lineas" in text
+    )
+    right_heading = texts.index("Derecha")
+    right_paragraph = next(
+        index
+        for index, text in enumerate(texts)
+        if "segunda columna" in text and "varias lineas" in text
+    )
+    assert left_heading < left_paragraph < right_heading < right_paragraph
+    # Columns must never be concatenated into the same line/paragraph.
+    assert all("primera columna" not in text or "segunda columna" not in text for text in texts)
+    order = [block.reading_order for block in blocks]
+    assert order == sorted(order)

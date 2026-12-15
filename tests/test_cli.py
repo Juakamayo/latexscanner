@@ -37,10 +37,20 @@ def test_rejects_unknown_mode(sample_pdf: Path, tmp_path: Path) -> None:
 
 
 def test_faithful_mode_exits_cleanly(sample_pdf: Path, tmp_path: Path) -> None:
-    result = runner.invoke(
-        app, ["convert", str(sample_pdf), "-o", str(tmp_path / "x"), "--mode", "faithful"]
-    )
-    assert result.exit_code == 2
+    out = tmp_path / "x"
+    result = runner.invoke(app, ["convert", str(sample_pdf), "-o", str(out), "--mode", "faithful"])
+    assert result.exit_code == 0, result.stdout
+    tex = (out / "main.tex").read_text(encoding="utf-8")
+    assert r"\begin{textblock}" in tex
+
+
+def test_convert_rich_pdf_writes_assets(rich_pdf: Path, tmp_path: Path) -> None:
+    out = tmp_path / "out"
+    result = runner.invoke(app, ["convert", str(rich_pdf), "-o", str(out)])
+    assert result.exit_code == 0, result.stdout
+    tex = (out / "main.tex").read_text(encoding="utf-8")
+    assert "assets/" in tex
+    assert any((out / "assets").glob("*.png"))
 
 
 def test_rejects_unsupported_extension(tmp_path: Path) -> None:

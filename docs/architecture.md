@@ -12,15 +12,15 @@ Entrada (PDF / PNG / JPG / TIFF / BMP / WebP)
         │
 [0] Ingesta y clasificación      ¿PDF digital, escaneado o mixto? tipo de documento  (M1 ✅)
         │
-[1] Preproceso                   render configurable (--dpi), normalización RGB      (M1 parcial)
+[1] Preproceso                   render configurable (--dpi), normalización RGB, recortes (M2 ✅)
         │
-[2] Layout analysis              Docling: regiones + bboxes + orden de lectura       (M1 ✅)
+[2] Layout analysis              orden XY-cut (columnas), Docling: regiones + bboxes (M2 ✅)
         │
 [3] Router por motor             digital → pdfplumber | escaneado/imagen → Docling u OCR (M1 ✅)
         │
-[4] Document IR                  bloques, estilos, confianza, bboxes                 (M1 ✅)
+[4] Document IR                  bloques, estilos, confianza, bboxes, tablas/figuras/fórmulas (M2 ✅)
         │
-[5] Emisor LaTeX                 IR → main.tex + assets/                             (M0 parcial)
+[5] Emisor LaTeX                 IR → main.tex + assets/ (semantic | hybrid | faithful) (M2 ✅)
         │
 [6] Verificación                 compilar con Tectonic + autofix                     (M3)
         │
@@ -33,7 +33,7 @@ Entrada (PDF / PNG / JPG / TIFF / BMP / WebP)
 |---|---|---|
 | Ingesta | `ingest/` | Clasificar formato, extraer texto digital (pdfplumber), punto de entrada `extract()` |
 | Preproceso | `preprocess/` | Renderizar PDFs (pypdfium2), cargar imágenes, DPI |
-| Motores | `engines/` | Router (`auto`/`digital`/`ocr`/`docling`), Docling CPU, RapidOCR, extractor digital |
+| Motores | `engines/` | Router (`auto`/`digital`/`ocr`/`docling`), Docling CPU, RapidOCR, enriquecimiento de fórmulas local (opcional) |
 | IR | `ir/` | Modelo canónico Pydantic + orden de lectura |
 | LaTeX | `latex/` | Escape, preámbulo, emisor, plantillas |
 | Verificación | `verify/` | Compilar y reparar errores (M3) |
@@ -55,9 +55,18 @@ Notas de implementación:
   render de PDFs para los motores que trabajan sobre imagen (200 por defecto).
 - Docling devuelve bboxes con origen abajo-izquierda; el motor las convierte a
   puntos PDF con origen arriba-izquierda antes de crear el IR.
-- Las figuras de Docling se pueden recortar a `<salida>/assets/` pasando
-  `assets_dir` al motor (M2 las inserta en el `.tex`). Las tablas y figuras se
-  omiten por ahora en la salida LaTeX con un aviso.
+- Las figuras se guardan en `<salida>/assets/` (Docling las exporta al pasar
+  `assets_dir`; para PDFs digitales el emisor recorta la región con
+  pypdfium2). Las tablas se emiten como `tabularx` + `booktabs` a partir de
+  `data["rows"]`, con HTML/markdown como alternativa.
+- Las fórmulas usan `data["latex"]`; si no existe y el extra `formula` con los
+  pesos locales está instalado, `engines/formula.py` reconoce el recorte con
+  pix2tex/LaTeX-OCR y marca el bloque con `source=formula_model`. Si no, se
+  emite el texto como `\text{...}` seguro.
+- Modos de salida: `hybrid` (flotantes + numeración), `semantic` (sin
+  flotantes) y `faithful` (posición absoluta con `textpos`, páginas originales).
+- Orden de lectura: `ir/reading_order.py` aplica un XY-cut simple (columnas por
+  canaleta vertical y bloques anchos por banda horizontal) a líneas y bloques.
 - Cada bloque lleva `source` (`digital` u `ocr`) y `confidence` para que M5
   pueda enrutar solo los bloques dudosos a un VLM.
 - El motor Docling nunca descarga modelos: fija `HF_HUB_OFFLINE=1` y
@@ -117,12 +126,12 @@ La detección es automática, con override manual en la configuración.
 - **Tauri + FastAPI**: mismo backend sirve al escritorio (Windows) y al
   navegador (Linux/CI), sin duplicar lógica.
 
-## Limitaciones conocidas (M1)
+## Limitaciones conocidas (M2)
 
-- Tablas y figuras se detectan y quedan en el IR, pero el emisor aún las omite
-  con un aviso (M2).
-- Sin fórmulas ni modo `faithful` (M2).
-- El OCR ligero no detecta columnas múltiples: agrupa líneas por geometría en
-  orden arriba→abajo. Para layouts complejos se recomienda Docling.
+- La detección de fórmulas del PDF digital es heurística; las ecuaciones en
+  línea (dentro de un párrafo) no se separan. El reconocimiento con pix2tex
+  depende de que el usuario instale `--extra formula` y descargue el bundle.
 - La heurística de títulos/secciones del OCR se basa en la altura relativa de
   las líneas; puede fallar en diseños muy decorativos.
+- El modo `faithful` reproduce posiciones y saltos de página, pero no fuentes
+  ni colores exactos, y no soporta tablas o figuras que se salgan de la página.

@@ -6,7 +6,7 @@ Cada hito tiene un criterio de aceptación verificable.
 |---|---|---|---|
 | **M0** | Scaffold, CLI, IR, PDF digital → `.tex`, tests, CI | `latexscanner convert x.pdf` genera un `.tex` que compila, en Windows y Linux | ✅ |
 | **M1** | Docling CPU + clasificador + model manager | PDFs escaneados producen IR con bboxes y tipos de bloque | ✅ |
-| **M2** | Emisor híbrido: secciones, listas, tablas, figuras, fórmulas | ≥80 % de los fixtures compila; CER < 2 % en PDFs digitales | ⏳ |
+| **M2** | Emisor híbrido: secciones, listas, tablas, figuras, fórmulas | ≥80 % de los fixtures compila; CER < 2 % en PDFs digitales | ✅ |
 | **M3** | Verificación con Tectonic + autofix + caché offline | Errores de compilación < 10 % tras autofix | ⏳ |
 | **M4** | App Tauri + API + drag & drop + revisión lado a lado | Flujo completo sin terminal | ⏳ |
 | **M5** | Tiers + fallback VLM + benchmark | Métricas publicadas por tier | ⏳ |
@@ -42,12 +42,28 @@ Cada hito tiene un criterio de aceptación verificable.
 - Tests de OCR, Docling, router y modelos (los motores opcionales se omiten si
   no están instalados).
 
-### M2 — Emisor completo
+### M2 — Emisor completo ✅
 
-- Tablas (`booktabs`/`tabularx`) y figuras recortadas (`\includegraphics`).
-- Fórmulas con modelo local (pix2tex/LaTeX-OCR) sobre recortes.
-- Modos `semantic`, `hybrid` y `faithful`.
-- Columnas múltiples y orden de lectura por layout.
+- Orden de lectura por layout (`ir/reading_order.py`): detecta columnas por
+  canaleta vertical, separa títulos/anchos por banda horizontal y ordena
+  recursivamente (aplicado a líneas digitales, OCR y bloques).
+- Extractor digital: tablas con rejilla (`find_tables` → `data["rows"]`),
+  figuras embebidas (`page.images` → bloque `figure`), leyendas por proximidad
+  y detección heurística de fórmulas (fuentes matemáticas / línea centrada).
+- Emisor:
+  - `hybrid` (defecto): `figure`/`table` con `\caption`, `equation`,
+    `tabularx` + `booktabs`, `\includegraphics` con recorte a `assets/`.
+  - `semantic`: estructura lógica sin flotantes; `center` + leyenda en cursiva
+    y `equation*`.
+  - `faithful`: posicionamiento absoluto con `textpos` (`\TPGrid{1000}{1000}`)
+    y saltos de página explícitos.
+- Fórmulas: modelo local opcional pix2tex / LaTeX-OCR sobre recortes de página
+  (`--extra formula` + `models download formula`, SHA-256 en el catálogo);
+  si falta, se emite el texto como `\text{...}` seguro.
+- Docling: las tablas exponen filas normalizadas (`data["rows"]`) además de
+  HTML/markdown; figuras recortadas a `<salida>/assets/`.
+- Tests: CER < 2 % en PDFs digitales, tablas/figuras/fórmulas, columnas
+  múltiples, modos de salida y compilación con Tectonic (omitida si falta).
 
 ### M3 — Verificación
 

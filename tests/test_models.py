@@ -119,6 +119,7 @@ def test_catalog_entries_are_consistent() -> None:
     assert len(ids) == len(set(ids))
     assert get_spec("docling") is not None
     assert get_spec("rapidocr") is not None
+    assert get_spec("formula") is not None
     assert get_spec("does-not-exist") is None
     for spec in CATALOG:
         assert spec.license
@@ -225,3 +226,40 @@ def test_manifest_missing_or_corrupt(tmp_path: Path, monkeypatch: pytest.MonkeyP
 def test_import_archive_rejects_non_zip(tmp_path: Path) -> None:
     with pytest.raises(ModelInstallError, match="Solo se admiten"):
         import_archive(tmp_path / "models.tar", dest_root=tmp_path / "models")
+
+
+def test_formula_bundle_download_uses_manifest(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import latexscanner.models.manager as manager
+
+    monkeypatch.setenv("LATEXSCANNER_MODELS_DIR", str(tmp_path / "models"))
+    spec = get_spec("formula")
+    assert spec is not None
+    payloads = {"weights.pth": b"weights", "image_resizer.pth": b"resizer"}
+    hashes = {name: hashlib.sha256(data).hexdigest() for name, data in payloads.items()}
+    monkeypatch.setattr(
+        manager,
+        "_FORMULA_ASSETS",
+        tuple((name, f"https://example.invalid/{name}", hashes[name]) for name in payloads),
+    )
+
+    def fake_download(
+        url: str,
+        dest: Path,
+        *,
+        sha256: str | None = None,
+        resume: bool = True,
+        timeout: float = 60.0,
+        progress: manager.ProgressCallback | None = None,
+    ) -> Path:
+        del url, sha256, resume, timeout, progress
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        dest.write_bytes(payloads[dest.name])
+        return dest
+
+    monkeypatch.setattr(manager, "download_file", fake_download)
+    target = manager.download_bundle(spec, progress=False)
+    assert target == install_path(spec)
+    assert (target / "manifest.json").is_file()
+    assert verify_bundle(spec) == []

@@ -8,6 +8,7 @@ from pathlib import Path
 from latexscanner.engines.base import Engine
 from latexscanner.engines.digital import DigitalPdfEngine
 from latexscanner.engines.docling_engine import DoclingEngine, docling_models_ready
+from latexscanner.engines.formula import enrich_document_formulas
 from latexscanner.engines.ocr import OcrEngine
 from latexscanner.errors import (
     EngineNotAvailableError,
@@ -132,6 +133,7 @@ def parse(
     except LaTeXScannerError:
         raise
     document.engine = name.value
+    enrich_document_formulas(document, dpi=dpi)
     return document
 
 

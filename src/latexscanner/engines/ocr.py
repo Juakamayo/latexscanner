@@ -17,6 +17,7 @@ from latexscanner.engines.base import Engine
 from latexscanner.errors import DocumentParseError, EngineNotAvailableError
 from latexscanner.ingest.classify import detect_doc_type, detect_language
 from latexscanner.ingest.pdf import starts_block
+from latexscanner.ir.reading_order import layout_order
 from latexscanner.ir.schema import (
     BBox,
     Block,
@@ -273,7 +274,11 @@ class OcrEngine(Engine):
         pages: list[Page] = []
         for index, image in enumerate(images):
             result = engine(np.asarray(image))
-            groups = group_lines(lines_from_result(result, scale))
+            lines = layout_order(
+                lines_from_result(result, scale),
+                lambda line: BBox(x0=line.x0, y0=line.y0, x1=line.x1, y1=line.y1),
+            )
+            groups = group_lines(lines)
             width = image.width * scale
             height = image.height * scale
             pages.append(

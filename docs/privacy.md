@@ -36,7 +36,9 @@ en esta etapa.
 | Render (pypdfium2 / Pillow) | No | local |
 | OCR RapidOCR | No | modelos ONNX incluidos en el wheel; sin descargas |
 | Docling (CPU) | No | `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` y `enable_remote_services=False` forzados; usa solo `<models_dir>/docling` |
-| `latexscanner models download docling` | Sí (explícito) | Única orden que descarga; usa Hugging Face a través de Docling; después escribe `manifest.json` con SHA-256 y `models verify` comprueba la integridad |
+| `latexscanner models download docling` | Sí (explícito) | Usa Hugging Face a través de Docling; después escribe `manifest.json` con SHA-256 y `models verify` comprueba la integridad |
+| `latexscanner models download formula` | Sí (explícito) | Descarga `weights.pth` e `image_resizer.pth` de GitHub Releases (pix2tex); verifica SHA-256 y escribe manifiesto |
+| Reconocimiento de fórmulas (pix2tex) | No | Carga únicamente `<models_dir>/formula`; `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` y `no_cuda=True` |
 | Tectonic (M3) | Sí, la primera vez | descarga paquetes TeX; se puede pre-poblar |
 | Tauri (M4) | No | shell local, sin updater automático |
 
@@ -59,7 +61,7 @@ en esta etapa.
 | Ruta | Contenido | Se puede borrar |
 |---|---|---|
 | `<salida>/main.tex` | Resultado de la conversión | Sí |
-| `<salida>/assets/` | Figuras recortadas (M2) | Sí |
+| `<salida>/assets/` | Figuras recortadas (y leyendas/imágenes asociadas) | Sí |
 | `%LOCALAPPDATA%\latexscanner\cache` | Renders temporales | Sí |
 | `%LOCALAPPDATA%\latexscanner\models` | Modelos descargados e importados (`manifest.json` incluido) | Sí (se re-descargan) |
 

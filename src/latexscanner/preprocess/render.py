@@ -8,6 +8,7 @@ import pypdfium2 as pdfium
 from PIL import Image
 
 from latexscanner.errors import UnsupportedDocumentError
+from latexscanner.ir.schema import BBox
 
 IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".tif", ".tiff", ".bmp", ".webp"}
 PDF_SUFFIXES = {".pdf"}
@@ -68,3 +69,67 @@ def document_to_images(path: Path, dpi: int = 200) -> list[Image.Image]:
     if suffix in IMAGE_SUFFIXES:
         return [load_image(path)]
     raise UnsupportedDocumentError(f"Formato no soportado: '{suffix}'.")
+
+
+def render_pdf_crop(
+    path: Path,
+    page_index: int,
+    bbox: BBox,
+    *,
+    dpi: int = 200,
+    padding: float = 2.0,
+) -> Image.Image:
+    """Render a region of a PDF page (top-left point coordinates) as an image."""
+
+    try:
+        pdf = pdfium.PdfDocument(str(path))
+    except Exception as exc:
+        raise UnsupportedDocumentError(f"No se pudo abrir el PDF '{path.name}': {exc}") from exc
+    try:
+        if page_index < 0 or page_index >= len(pdf):
+            raise UnsupportedDocumentError(f"Página fuera de rango: {page_index + 1}")
+        page = pdf[page_index]
+        page_width, page_height = page.get_size()
+        left = max(0.0, bbox.x0 - padding)
+        right = min(float(page_width), bbox.x1 + padding)
+        top = max(0.0, bbox.y0 - padding)
+        bottom = min(float(page_height), bbox.y1 + padding)
+        if right <= left or bottom <= top:
+            raise UnsupportedDocumentError("Región vacía para recortar.")
+        # pypdfium2 takes (left, bottom, right, top) amounts to cut off the view.
+        crop = (
+            left,
+            float(page_height) - bottom,
+            float(page_width) - right,
+            top,
+        )
+        scale = dpi / 72.0
+        bitmap = page.render(scale=scale, crop=crop)
+        rendered: Image.Image = bitmap.to_pil().convert("RGB")
+        return rendered
+    finally:
+        pdf.close()
+
+
+def crop_image_region(
+    path: Path,
+    bbox: BBox,
+    *,
+    page_width: float,
+    page_height: float,
+    padding: float = 2.0,
+) -> Image.Image:
+    """Crop a region (in page points) of an image file."""
+
+    image = load_image(path)
+    if page_width <= 0 or page_height <= 0:
+        return image
+    scale_x = image.width / page_width
+    scale_y = image.height / page_height
+    left = max(0, int((bbox.x0 - padding) * scale_x))
+    top = max(0, int((bbox.y0 - padding) * scale_y))
+    right = min(image.width, int((bbox.x1 + padding) * scale_x))
+    bottom = min(image.height, int((bbox.y1 + padding) * scale_y))
+    if right <= left or bottom <= top:
+        raise UnsupportedDocumentError("Región vacía para recortar.")
+    return image.crop((left, top, right, bottom))
