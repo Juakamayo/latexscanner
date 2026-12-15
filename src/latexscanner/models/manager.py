@@ -90,7 +90,8 @@ def remove_bundle(spec: ModelSpec) -> bool:
 
     if spec.bundled:
         raise ModelInstallError(
-            f"'{spec.id}' viene incluido en el paquete Python; desinstala el extra si no lo quieres."
+            f"'{spec.id}' viene incluido en el paquete Python; "
+            "desinstala el extra si no lo quieres."
         )
     root = install_path(spec)
     if not root.exists():
@@ -199,9 +200,11 @@ def download_file(
     if start:
         headers["Range"] = f"bytes={start}-"
 
-    request = urllib.request.Request(url, headers=headers)  # noqa: S310 - explicit user-selected URL
+    # URL is chosen explicitly by the user (CLI / catalog), never derived from
+    # document content.
+    request = urllib.request.Request(url, headers=headers)
     try:
-        response = urllib.request.urlopen(request, timeout=timeout)  # noqa: S310
+        response = urllib.request.urlopen(request, timeout=timeout)
     except urllib.error.HTTPError as exc:
         raise ModelInstallError(f"HTTP {exc.code} al descargar {url}") from exc
     except urllib.error.URLError as exc:
@@ -222,15 +225,11 @@ def download_file(
                     progress(done, total)
 
     if total is not None and done != total:
-        raise ModelInstallError(
-            f"Descarga incompleta para {dest.name}: {done} de {total} bytes."
-        )
+        raise ModelInstallError(f"Descarga incompleta para {dest.name}: {done} de {total} bytes.")
 
     if sha256 is not None and sha256_file(part) != sha256.lower():
         part.unlink(missing_ok=True)
-        raise ModelInstallError(
-            f"El hash SHA-256 de {dest.name} no coincide; descarga descartada."
-        )
+        raise ModelInstallError(f"El hash SHA-256 de {dest.name} no coincide; descarga descartada.")
 
     part.replace(dest)
     return dest
@@ -256,9 +255,7 @@ def import_archive(archive: Path, *, dest_root: Path | None = None) -> Path:
                     continue
                 name = PurePosixPath(info.filename.replace("\\", "/"))
                 if name.is_absolute() or ".." in name.parts or not name.parts:
-                    raise ModelInstallError(
-                        f"Entrada insegura en el ZIP: '{info.filename}'."
-                    )
+                    raise ModelInstallError(f"Entrada insegura en el ZIP: '{info.filename}'.")
                 target = root.joinpath(*name.parts)
                 target.parent.mkdir(parents=True, exist_ok=True)
                 with bundle.open(info) as source, target.open("wb") as sink:
