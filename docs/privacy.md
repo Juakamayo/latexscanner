@@ -12,6 +12,7 @@ en esta etapa.
    `latexscanner models download ...`, `latexscanner cache warm` y la primera
    verificación con Tectonic si algún paquete TeX no está en la caché local
    (evitable con `--offline` o `LATEXSCANNER_OFFLINE=1` tras `cache warm`).
+   La aplicación de escritorio siempre verifica en modo offline.
 2. **Sin servicios cloud.** No se usa ninguna API externa (OpenAI, Google,
    Azure, etc.).
 3. **Modelos locales y explícitos.** Cualquier modelo se descarga solo cuando
@@ -43,8 +44,9 @@ en esta etapa.
 | Reconocimiento de fórmulas (pix2tex) | No | Carga únicamente `<models_dir>/formula`; `HF_HUB_OFFLINE=1`, `TRANSFORMERS_OFFLINE=1` y `no_cuda=True` |
 | Tectonic (`verify`, `--verify`) | Solo si falta un paquete en caché | Tectonic descarga paquetes TeX la primera vez; `--offline` / `LATEXSCANNER_OFFLINE=1` pasa `--only-cached` y no toca la red |
 | `latexscanner cache warm` | Sí (explícito) | Precalienta la caché TeX propia (`TECTONIC_CACHE_DIR=<cache_dir>/tectonic`) para uso air-gapped; después `cache status` informa del contenido |
-| Diagnósticos de compilación | No | La CLI muestra error, archivo y línea estructurados; no vuelca el contenido del documento ni la salida cruda del motor |
-| Tauri (M4) | No | shell local, sin updater automático |
+| Diagnósticos de compilación | No | La CLI y la API muestran error, archivo y línea estructurados; no vuelcan el contenido del documento ni la salida cruda del motor |
+| Backend de escritorio (FastAPI) | No | Escucha solo en loopback, CORS limitado a localhost/Tauri, token por sesión opcional; nunca sale a Internet |
+| Shell Tauri 2 / frontend React | No | Sin updater automático, sin CDN ni fuentes/recursos remotos; CSP limitada a `self`, `blob:`, loopback e IPC; la verificación Tectonic se fuerza offline |
 
 ## Checklist air-gapped
 
@@ -72,8 +74,9 @@ en esta etapa.
 |---|---|---|
 | `<salida>/main.tex` | Resultado de la conversión | Sí |
 | `<salida>/assets/` | Figuras recortadas (y leyendas/imágenes asociadas) | Sí |
-| `%LOCALAPPDATA%\latexscanner\cache` | Renders temporales y caché TeX (`cache/tectonic`) | Sí |
+| `%LOCALAPPDATA%\latexscanner\cache` | Renders temporales, caché TeX (`cache/tectonic`) y manifiesto de calentamiento | Sí |
 | `%LOCALAPPDATA%\latexscanner\models` | Modelos descargados e importados (`manifest.json` incluido) | Sí (se re-descargan) |
+| `%LOCALAPPDATA%\latexscanner\jobs` | Trabajos de escritorio: entrada copiada, salida, checkpoints, previews y `job.json` (override `LATEXSCANNER_JOBS_DIR`) | Sí; borrar un directorio de trabajo elimina su historial |
 
 No se crea ningún archivo fuera de la carpeta de salida y las rutas de datos de
 la aplicación.

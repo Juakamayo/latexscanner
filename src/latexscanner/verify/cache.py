@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import json
 import tempfile
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from latexscanner.config import tex_cache_dir
@@ -13,6 +15,10 @@ from latexscanner.verify.compiler import (
     find_tectonic,
     tectonic_version,
 )
+
+#: Bumped whenever the warm-up templates change so stale caches are detected.
+CACHE_WARM_VERSION = 2
+_WARM_MANIFEST = ".warm-manifest.json"
 
 #: Template exercising every package emitted by LaTeXScanner (hybrid + faithful).
 WARM_TEMPLATE = r"""\documentclass[11pt,a4paper]{article}
@@ -33,9 +39,15 @@ WARM_TEMPLATE = r"""\documentclass[11pt,a4paper]{article}
 \usepackage[absolute,overlay]{textpos}
 \usepackage[hidelinks]{hyperref}
 \TPGrid{1000}{1000}
+\title{Calentamiento}
+\author{LaTeXScanner}
+\date{}
 \begin{document}
+\maketitle
 \section{Calentamiento}
-Este documento solo precarga los paquetes TeX usados por LaTeXScanner.
+\subsection{Subsección}
+Este documento solo precarga los paquetes y fuentes TeX usados por LaTeXScanner.
+Texto en \textbf{negrita}, \textit{cursiva} y \texttt{monoespaciada}.
 \begin{itemize}
   \item Uno
   \item Dos
@@ -45,6 +57,7 @@ Este documento solo precarga los paquetes TeX usados por LaTeXScanner.
 \end{equation}
 \begin{table}[htbp]
   \centering
+  \caption{Tabla de ejemplo}
   \begin{tabularx}{\linewidth}{>{\raggedright\arraybackslash}X>{\raggedright\arraybackslash}X}
     \toprule
     Columna & Valor \\
@@ -62,9 +75,13 @@ Este documento solo precarga los paquetes TeX usados por LaTeXScanner.
 #: Plain article using default Computer Modern fonts (for arbitrary user .tex files).
 WARM_PLAIN_TEMPLATE = r"""\documentclass{article}
 \usepackage{amsmath}
+\title{Calentamiento}
+\date{}
 \begin{document}
+\maketitle
 \section{Calentamiento}
-Texto de ejemplo con lista.
+\subsection{Subsección}
+Texto de ejemplo con lista, \textbf{negrita} y \textit{cursiva}.
 \begin{itemize}
   \item Uno
   \item Dos
@@ -84,6 +101,37 @@ class TexCacheStatus:
     size_bytes: int
     tectonic_path: str | None
     tectonic_version: str | None
+    warm_version: int | None = None
+
+    @property
+    def templates_ready(self) -> bool:
+        return self.warm_version == CACHE_WARM_VERSION
+
+
+def _read_warm_version(path: Path) -> int | None:
+    manifest = path / _WARM_MANIFEST
+    if not manifest.is_file():
+        return None
+    try:
+        payload = json.loads(manifest.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(payload, dict):
+        return None
+    version = payload.get("version")
+    return version if isinstance(version, int) and not isinstance(version, bool) else None
+
+
+def _write_warm_manifest(path: Path) -> None:
+    path.mkdir(parents=True, exist_ok=True)
+    payload = {
+        "version": CACHE_WARM_VERSION,
+        "templates": ["warm.tex", "warm-plain.tex"],
+        "warmed_at": datetime.now(UTC).isoformat(timespec="seconds"),
+    }
+    temp = path / (_WARM_MANIFEST + ".tmp")
+    temp.write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    temp.replace(path / _WARM_MANIFEST)
 
 
 def _directory_stats(path: Path) -> tuple[int, int]:
@@ -114,6 +162,7 @@ def tex_cache_status(tectonic_path: str | Path | None = None) -> TexCacheStatus:
         size_bytes=size,
         tectonic_path=executable,
         tectonic_version=tectonic_version(tectonic_path) if executable else None,
+        warm_version=_read_warm_version(path),
     )
 
 
@@ -143,10 +192,13 @@ def warm_tex_cache(
                 details = "; ".join(error.message for error in result.errors[:3])
                 suffix = f": {details}" if details else ""
                 raise VerificationError(f"No se pudo calentar la caché TeX{suffix}")
-    return tex_cache_dir()
+    target = tex_cache_dir()
+    _write_warm_manifest(target)
+    return target
 
 
 __all__ = [
+    "CACHE_WARM_VERSION",
     "WARM_PLAIN_TEMPLATE",
     "WARM_TEMPLATE",
     "TexCacheStatus",

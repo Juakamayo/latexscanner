@@ -177,6 +177,31 @@ def convert(
         raise typer.Exit(code=1)
 
 
+@app.command()
+def serve(
+    port: Annotated[
+        int,
+        typer.Option("--port", min=1024, max=65535, help="Puerto local (solo 127.0.0.1)."),
+    ] = 8765,
+    jobs_dir: Annotated[
+        Path | None,
+        typer.Option("--jobs-dir", help="Directorio persistente de trabajos."),
+    ] = None,
+) -> None:
+    """Inicia la API local que usa la aplicación de escritorio."""
+
+    from latexscanner.api import server
+
+    try:
+        server.run_server(port=port, jobs_root=jobs_dir)
+    except (ImportError, RuntimeError) as exc:
+        err_console.print(f"[red]No se pudo iniciar la API local:[/red] {exc}")
+        raise typer.Exit(code=1) from None
+    except ValueError as exc:
+        err_console.print(f"[red]Configuración no válida:[/red] {exc}")
+        raise typer.Exit(code=2) from None
+
+
 @app.command("verify")
 def verify_command(
     tex_path: Annotated[
@@ -231,6 +256,12 @@ def cache_status_command() -> None:
     table.add_row("Existe", "sí" if status.exists else "no")
     table.add_row("Archivos", str(status.file_count))
     table.add_row("Tamaño", _human_size(status.size_bytes))
+    table.add_row(
+        "Plantillas",
+        "al día"
+        if status.templates_ready
+        else ("desactualizadas (ejecuta 'cache warm')" if status.exists else "no preparadas"),
+    )
     table.add_row(
         "Tectonic",
         f"{status.tectonic_version} ({status.tectonic_path})"

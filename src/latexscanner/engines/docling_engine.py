@@ -20,6 +20,7 @@ from latexscanner.errors import (
     DocumentParseError,
     EngineNotAvailableError,
     ModelNotAvailableError,
+    ProcessingCancelledError,
     UnsupportedDocumentError,
 )
 from latexscanner.ingest.classify import detect_doc_type, detect_language
@@ -33,7 +34,8 @@ from latexscanner.ir.schema import (
     Page,
     TextStyle,
 )
-from latexscanner.preprocess.render import SUPPORTED_SUFFIXES
+from latexscanner.preprocess.render import SUPPORTED_SUFFIXES, pdf_page_count
+from latexscanner.progress import RunContext
 
 DOCLING_BUNDLE = "docling"
 
@@ -144,7 +146,15 @@ class DoclingEngine(Engine):
     def models_ready(self) -> bool:
         return docling_models_ready()
 
-    def parse(self, path: Path, *, dpi: int = 200, assets_dir: Path | None = None) -> Document:
+    def parse(
+        self,
+        path: Path,
+        *,
+        dpi: int = 200,
+        assets_dir: Path | None = None,
+        context: RunContext | None = None,
+    ) -> Document:
+        del dpi
         if not self.available():
             raise EngineNotAvailableError(
                 "El motor Docling no está instalado. Instálalo con: uv sync --extra cpu"
@@ -159,10 +169,40 @@ class DoclingEngine(Engine):
 
         _force_offline()
         converter = _get_converter(str(docling_models_path()))
+
+        def on_progress(progress: Any) -> None:
+            if context is None:
+                return
+            context.check_cancelled()
+            kind = getattr(progress, "kind", None)
+            kind_value = str(getattr(kind, "value", kind))
+            if kind_value == "page_completed":
+                done = int(getattr(progress, "completed_pages", 0) or 0)
+                total = int(getattr(progress, "total_pages", 0) or 0)
+                if total:
+                    context.total_pages = total
+                context.report(
+                    "extract",
+                    done,
+                    total or context.total_pages,
+                    f"Página {done} de {total or context.total_pages}",
+                )
+
+        if context is not None:
+            context.check_cancelled()
+            context.report("classify", 0, 0, "Analizando diseño con Docling…")
+            try:
+                context.total_pages = pdf_page_count(path) if path.suffix.lower() == ".pdf" else 1
+            except Exception:
+                context.total_pages = 0
         try:
-            result = converter.convert(str(path))
+            result = converter.convert(str(path), progress_callback=on_progress)
+        except ProcessingCancelledError:
+            raise
         except Exception as exc:  # Docling wraps many backend errors
             raise DocumentParseError(f"Docling no pudo procesar '{path.name}': {exc}") from exc
+        if context is not None:
+            context.check_cancelled()
 
         source = result.document
         pages: dict[int, Page] = {}
@@ -265,6 +305,14 @@ class DoclingEngine(Engine):
 
         if document.block_count == 0:
             raise DocumentParseError("Docling no detectó contenido en el documento.")
+        if context is not None and document.pages:
+            context.total_pages = len(document.pages)
+            context.report(
+                "extract",
+                len(document.pages),
+                len(document.pages),
+                f"Página {len(document.pages)} de {len(document.pages)}",
+            )
         return document
 
 

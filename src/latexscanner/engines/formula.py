@@ -19,6 +19,7 @@ from PIL import Image
 from latexscanner.config import models_dir
 from latexscanner.ir.schema import BlockSource, BlockType, Document
 from latexscanner.preprocess.render import render_pdf_crop
+from latexscanner.progress import RunContext
 
 FORMULA_BUNDLE = "formula"
 FORMULA_FILES = ("weights.pth", "image_resizer.pth")
@@ -67,7 +68,9 @@ def recognize_formula(image: Image.Image) -> str:
     return str(prediction).strip()
 
 
-def enrich_document_formulas(document: Document, *, dpi: int = 200) -> int:
+def enrich_document_formulas(
+    document: Document, *, dpi: int = 200, context: RunContext | None = None
+) -> int:
     """Fill ``data['latex']`` for formula blocks by OCR over rendered crops.
 
     Returns the number of formulas recognised. Does nothing when the optional
@@ -81,7 +84,16 @@ def enrich_document_formulas(document: Document, *, dpi: int = 200) -> int:
         return 0
 
     recognised = 0
+    total_pages = len(document.pages)
     for page in document.pages:
+        if context is not None:
+            context.check_cancelled()
+            context.report(
+                "formulas",
+                page.index + 1,
+                total_pages,
+                f"Reconociendo fórmulas: página {page.index + 1} de {total_pages}",
+            )
         for block in page.blocks:
             if block.type is not BlockType.FORMULA:
                 continue

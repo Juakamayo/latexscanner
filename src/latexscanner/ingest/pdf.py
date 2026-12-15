@@ -14,7 +14,7 @@ from typing import Any
 
 import pdfplumber
 
-from latexscanner.errors import UnsupportedDocumentError
+from latexscanner.errors import ProcessingCancelledError, UnsupportedDocumentError
 from latexscanner.ingest.classify import detect_doc_type, detect_language, is_digital
 from latexscanner.ir.reading_order import layout_order
 from latexscanner.ir.schema import (
@@ -28,6 +28,7 @@ from latexscanner.ir.schema import (
     Page,
     TextStyle,
 )
+from latexscanner.progress import RunContext
 
 _CAPTION_RE = re.compile(
     r"^(figura|figure|fig\.|tabla|table|cuadro|gr[aá]fico|chart)\s+[0-9]+[a-z]?\b",
@@ -460,17 +461,47 @@ def probe(path: Path) -> list[int]:
         return [len(page.chars or []) for page in pdf.pages]
 
 
-def extract(path: Path) -> Document:
-    """Extract a fully digital PDF into the IR."""
+def extract(path: Path, *, context: RunContext | None = None) -> Document:
+    """Extract a fully digital PDF into the IR.
 
+    When ``context`` is provided, pages already present in
+    ``context.completed_pages`` are reused (resume) and new pages are reported
+    through ``context.page_done`` so the caller can checkpoint them.
+    """
+
+    completed = list(context.completed_pages) if context is not None else []
     with pdfplumber.open(path) as pdf:
         metadata = pdf.metadata or {}
-        pages: list[Page] = []
+        total = len(pdf.pages)
+        if context is not None:
+            context.total_pages = total
+            if len(completed) > total:
+                completed = []
+            detail = (
+                f"Extrayendo capa de texto: página {min(len(completed) + 1, total)} de {total}"
+                if total
+                else "Extrayendo capa de texto…"
+            )
+            context.report("extract", len(completed), total, detail)
+        pages: list[Page] = list(completed)
         chars_per_page: list[int] = []
-        for index, page in enumerate(pdf.pages):
-            parsed, char_count = _extract_page(page, index)
+        if context is not None:
+            saved_chars = context.state.get("chars_per_page")
+            if isinstance(saved_chars, list):
+                chars_per_page = [
+                    int(value) for value in saved_chars[: len(completed)] if isinstance(value, int)
+                ]
+            if len(chars_per_page) < len(completed):
+                chars_per_page.extend(len(page.text) for page in pages[len(chars_per_page) :])
+        for index in range(len(pages), total):
+            if context is not None:
+                context.check_cancelled()
+            parsed, char_count = _extract_page(pdf.pages[index], index)
             pages.append(parsed)
             chars_per_page.append(char_count)
+            if context is not None:
+                context.state["chars_per_page"] = list(chars_per_page)
+                context.page_done(parsed)
 
     document = Document(
         pages=pages,
@@ -504,4 +535,11 @@ def extract(path: Path) -> Document:
     return document
 
 
-__all__ = ["DocType", "UnsupportedDocumentError", "extract", "probe", "starts_block"]
+__all__ = [
+    "DocType",
+    "ProcessingCancelledError",
+    "UnsupportedDocumentError",
+    "extract",
+    "probe",
+    "starts_block",
+]

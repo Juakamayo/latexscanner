@@ -10,6 +10,7 @@ from latexscanner.verify.autofix import (
     verify_tex,
 )
 from latexscanner.verify.cache import (
+    CACHE_WARM_VERSION,
     WARM_PLAIN_TEMPLATE,
     WARM_TEMPLATE,
     TexCacheStatus,
@@ -27,6 +28,7 @@ from latexscanner.verify.compiler import (
 )
 
 __all__ = [
+    "CACHE_WARM_VERSION",
     "WARM_PLAIN_TEMPLATE",
     "WARM_TEMPLATE",
     "CompileError",

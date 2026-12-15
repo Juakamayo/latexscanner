@@ -10,6 +10,7 @@ from latexscanner.preprocess.render import (
     PDF_SUFFIXES,
     SUPPORTED_SUFFIXES,
 )
+from latexscanner.progress import RunContext
 
 
 def extract(
@@ -18,6 +19,7 @@ def extract(
     engine: str = "auto",
     dpi: int = 200,
     assets_dir: Path | None = None,
+    context: RunContext | None = None,
 ) -> Document:
     """Extract any supported document into the IR.
 
@@ -27,7 +29,7 @@ def extract(
 
     from latexscanner.engines.router import parse
 
-    return parse(path, engine=engine, dpi=dpi, assets_dir=assets_dir)
+    return parse(path, engine=engine, dpi=dpi, assets_dir=assets_dir, context=context)
 
 
 __all__ = ["IMAGE_SUFFIXES", "PDF_SUFFIXES", "SUPPORTED_SUFFIXES", "extract"]

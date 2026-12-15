@@ -14,7 +14,10 @@ from pathlib import Path
 from typing import Any
 
 from latexscanner.engines.base import Engine
-from latexscanner.errors import DocumentParseError, EngineNotAvailableError
+from latexscanner.errors import (
+    DocumentParseError,
+    EngineNotAvailableError,
+)
 from latexscanner.ingest.classify import detect_doc_type, detect_language
 from latexscanner.ingest.pdf import starts_block
 from latexscanner.ir.reading_order import layout_order
@@ -27,7 +30,13 @@ from latexscanner.ir.schema import (
     Page,
     TextStyle,
 )
-from latexscanner.preprocess.render import document_to_images, image_dpi
+from latexscanner.preprocess.render import (
+    image_dpi,
+    load_image,
+    pdf_page_count,
+    render_pdf_page,
+)
+from latexscanner.progress import RunContext
 
 _RAPIDOCR_PARAMS = {"Global.log_level": "error", "Global.max_side_len": 2600}
 
@@ -258,7 +267,15 @@ class OcrEngine(Engine):
     def available(self) -> bool:
         return importlib.util.find_spec("rapidocr") is not None
 
-    def parse(self, path: Path, *, dpi: int = 200, assets_dir: Path | None = None) -> Document:
+    def parse(
+        self,
+        path: Path,
+        *,
+        dpi: int = 200,
+        assets_dir: Path | None = None,
+        context: RunContext | None = None,
+    ) -> Document:
+        del assets_dir
         if not self.available():
             raise EngineNotAvailableError(
                 "El motor OCR no está instalado. Instálalo con: uv sync --extra ocr"
@@ -267,12 +284,29 @@ class OcrEngine(Engine):
         engine = _get_engine()
         import numpy as np
 
-        images = document_to_images(path, dpi=dpi)
-        page_dpi = float(dpi) if path.suffix.lower() == ".pdf" else image_dpi(path)
+        is_pdf = path.suffix.lower() == ".pdf"
+        page_dpi = float(dpi) if is_pdf else image_dpi(path)
         scale = 72.0 / page_dpi
+        single_image = None if is_pdf else load_image(path)
+        total = pdf_page_count(path) if is_pdf else 1
+        completed = list(context.completed_pages) if context is not None else []
+        if context is not None:
+            context.total_pages = total
+            if len(completed) > total:
+                completed = []
+            context.report(
+                "extract",
+                len(completed),
+                total,
+                f"Reconociendo con OCR: página {min(len(completed) + 1, total)} de {total}",
+            )
+        pages: list[Page] = list(completed)
 
-        pages: list[Page] = []
-        for index, image in enumerate(images):
+        for index in range(len(pages), total):
+            if context is not None:
+                context.check_cancelled()
+            image = render_pdf_page(path, index, dpi=dpi) if is_pdf else single_image
+            assert image is not None
             result = engine(np.asarray(image))
             lines = layout_order(
                 lines_from_result(result, scale),
@@ -281,14 +315,15 @@ class OcrEngine(Engine):
             groups = group_lines(lines)
             width = image.width * scale
             height = image.height * scale
-            pages.append(
-                Page(
-                    index=index,
-                    width=width,
-                    height=height,
-                    blocks=_build_blocks(groups, index, height),
-                )
+            page = Page(
+                index=index,
+                width=width,
+                height=height,
+                blocks=_build_blocks(groups, index, height),
             )
+            pages.append(page)
+            if context is not None:
+                context.page_done(page)
 
         document = Document(pages=pages, source_path=str(path), is_digital=False, engine=self.name)
         text = document.text

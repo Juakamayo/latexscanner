@@ -17,6 +17,7 @@ MODELS_DIR_ENV = "LATEXSCANNER_MODELS_DIR"
 TEX_CACHE_DIR_ENV = "LATEXSCANNER_TEX_CACHE"
 OFFLINE_ENV = "LATEXSCANNER_OFFLINE"
 TECTONIC_ENV = "LATEXSCANNER_TECTONIC"
+JOBS_DIR_ENV = "LATEXSCANNER_JOBS_DIR"
 
 
 def user_data_dir() -> Path:
@@ -52,3 +53,12 @@ def tex_cache_dir() -> Path:
 def offline_env_enabled() -> bool:
     value = os.environ.get(OFFLINE_ENV, "").strip().lower()
     return value in {"1", "true", "yes", "on"}
+
+
+def jobs_dir() -> Path:
+    """Persistent job queue directory for the desktop API."""
+
+    override = os.environ.get(JOBS_DIR_ENV)
+    if override:
+        return Path(override)
+    return user_data_dir() / "jobs"

@@ -1,3 +1,5 @@
-"""Local-only HTTP API consumed by the desktop shell (M4)."""
+"""Local FastAPI backend for the LaTeXScanner desktop application.
 
-from __future__ import annotations
+Importing this package has no side effects; FastAPI is only imported when
+``latexscanner.api.app`` or ``latexscanner.api.server`` is loaded.
+"""

@@ -8,7 +8,7 @@ Cada hito tiene un criterio de aceptación verificable.
 | **M1** | Docling CPU + clasificador + model manager | PDFs escaneados producen IR con bboxes y tipos de bloque | ✅ |
 | **M2** | Emisor híbrido: secciones, listas, tablas, figuras, fórmulas | ≥80 % de los fixtures compila; CER < 2 % en PDFs digitales | ✅ |
 | **M3** | Verificación con Tectonic + autofix + caché offline | Errores de compilación < 10 % tras autofix | ✅ |
-| **M4** | App Tauri + API + drag & drop + revisión lado a lado | Flujo completo sin terminal | ⏳ |
+| **M4** | App Tauri + API + drag & drop + revisión lado a lado | Flujo completo sin terminal | ✅ |
 | **M5** | Tiers + fallback VLM + benchmark | Métricas publicadas por tier | ⏳ |
 | **M6** | Instaladores MSI/AppImage + docs + demo | Instalación limpia sin Python | ⏳ |
 
@@ -95,11 +95,44 @@ Cada hito tiene un criterio de aceptación verificable.
 - Tests unitarios (sin Tectonic) + integración real con Tectonic (`-m latex`)
   que verifican autofix, compilación offline y CLI.
 
-### M4 — Escritorio
+### M4 — Escritorio ✅
 
-- Backend FastAPI + shell Tauri 2 + React.
-- Drag & drop, progreso por página, cancelar/reanudar.
-- Vista lado a lado: página original vs PDF compilado.
+- Backend FastAPI local (`latexscanner.api`):
+  - Solo loopback (`127.0.0.1`/`localhost`/`::1`), `uvicorn` lazy import,
+    sin `/docs` ni `/openapi.json`, cabeceras de seguridad (`nosniff`,
+    `no-referrer`) y CORS restringido a localhost y orígenes Tauri.
+  - Token opcional por sesión (`X-LaTeXScanner-Token` /
+    `LATEXSCANNER_API_TOKEN`); el shell Tauri genera uno aleatorio y arranca el
+    backend en un puerto libre, cerrándolo al salir.
+  - Trabajos persistentes en `jobs_dir()` (override `LATEXSCANNER_JOBS_DIR`):
+    `job.json` atómico, entrada copiada, salida `main.tex`/`main.pdf`/`assets`,
+    checkpoints `pages.jsonl` + `state.json` y caché de previews.
+  - Estados `queued|running|cancelled|interrupted|completed|failed`; al
+    reiniciar, los trabajos en curso pasan a `interrupted` reanudable.
+  - Progreso por página y cancelación cooperativa mediante `RunContext`
+    (`progress.py`); reanudación con reutilización de páginas en motores
+    `digital` y `ocr` (Docling reporta progreso/cancelación y reinicia la
+    extracción si se reanuda).
+  - Endpoints: `/api/health`, `/api/capabilities`, `/api/jobs`,
+    `/api/jobs/from-path`, `cancel`/`resume`, descargas `tex`/`pdf`/`project.zip`
+    y previews `original`/`compiled` renderizadas con pypdfium2.
+  - La verificación con Tectonic se fuerza siempre offline (`offline=True`);
+    si falla, se conserva `.tex` + checkpoint y se exponen `latex_errors`,
+    `warnings` y `fixes`.
+- Frontend React + TypeScript (`apps/desktop`):
+  - UI en español, arrastrar y soltar (HTML5), selector de modo/motor/DPI y
+    verificación, historial de trabajos, progreso por página, cancelar y
+    reanudar.
+  - Revisión lado a lado página original vs PDF compilado, pestaña de código
+    LaTeX con copiar/descargar, descarga de `.tex`, `.pdf` y proyecto `.zip`.
+- Shell Tauri 2 (`apps/desktop/src-tauri`):
+  - Arranque automático del backend (entorno del proyecto, `uv` o binario
+    `latexscanner-backend`), CSP estricta limitada a `self`/loopback/IPC,
+    iconos propios y permisos mínimos (`core:default`).
+  - `npm run typecheck`, `npm run build` y `cargo check --locked` en CI.
+- Tests: API (subida, estados, checkpoints, cancelar/reanudar, reinicio,
+  token/CORS, from-path, descargas/previews y verificación offline real),
+  progreso/cancelación/reanudación digital y rechazo de bindings no loopback.
 
 ### M5 — IA local selectiva
 

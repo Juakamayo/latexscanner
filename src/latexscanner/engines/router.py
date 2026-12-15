@@ -23,6 +23,7 @@ from latexscanner.preprocess.render import (
     PDF_SUFFIXES,
     SUPPORTED_SUFFIXES,
 )
+from latexscanner.progress import RunContext
 
 
 class EngineName(StrEnum):
@@ -118,6 +119,7 @@ def parse(
     engine: str = "auto",
     dpi: int = 200,
     assets_dir: Path | None = None,
+    context: RunContext | None = None,
 ) -> Document:
     """Parse ``path`` into the IR using the chosen (or automatic) engine."""
 
@@ -126,14 +128,25 @@ def parse(
     if dpi < 72 or dpi > 600:
         raise UnsupportedDocumentError("El DPI debe estar entre 72 y 600.")
 
+    if context is not None:
+        context.report("classify", 0, 0, "Seleccionando motor de extracción…")
     name = choose_engine(path, engine)
+    if context is not None:
+        context.report("classify", 0, 0, f"Motor seleccionado: {name.value}")
     selected = _installed()[name]
     try:
-        document = selected.parse(path, dpi=dpi, assets_dir=assets_dir)
+        document = selected.parse(path, dpi=dpi, assets_dir=assets_dir, context=context)
     except LaTeXScannerError:
         raise
     document.engine = name.value
-    enrich_document_formulas(document, dpi=dpi)
+    if context is not None:
+        context.report(
+            "extract",
+            len(document.pages),
+            len(document.pages),
+            f"Documento extraído con {name.value}",
+        )
+    enrich_document_formulas(document, dpi=dpi, context=context)
     return document
 
 

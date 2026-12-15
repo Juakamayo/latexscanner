@@ -24,7 +24,7 @@ Entrada (PDF / PNG / JPG / TIFF / BMP / WebP)
         │
 [6] Verificación                 compilar con Tectonic + autofix + caché offline       (M3 ✅)
         │
-[7] Revisión                     UI local lado a lado                                (M4)
+[7] Revisión                     UI local lado a lado                                (M4 ✅)
 ```
 
 ## Capas del código
@@ -38,8 +38,10 @@ Entrada (PDF / PNG / JPG / TIFF / BMP / WebP)
 | LaTeX | `latex/` | Escape, preámbulo, emisor, plantillas |
 | Verificación | `verify/` | Compilación con Tectonic, parseo de errores, autofix, caché TeX offline |
 | Modelos | `models/` | Catálogo, descarga verificada, manifiesto SHA-256, modo offline |
-| API | `api/` | FastAPI para el shell de escritorio (M4) |
-| CLI | `cli.py` | Interfaz de terminal (`convert`, `info`, `version`, `models …`) |
+| API | `api/` | FastAPI loopback para el escritorio: trabajos persistentes, checkpoints, previews |
+| Progreso | `progress.py` | `RunContext` con progreso por página, cancelación cooperativa y `on_page` |
+| Escritorio | `apps/desktop/` | React + TypeScript (UI en español) y shell Tauri 2 en `src-tauri/` |
+| CLI | `cli.py` | Interfaz de terminal (`convert`, `info`, `verify`, `serve`, `models`, `cache`) |
 
 ## Motores
 
@@ -144,6 +146,44 @@ La detección es automática, con override manual en la configuración.
 - **Tectonic** como verificador: binario autocontenido, sin instalar TeX Live.
 - **Tauri + FastAPI**: mismo backend sirve al escritorio (Windows) y al
   navegador (Linux/CI), sin duplicar lógica.
+
+## Aplicación de escritorio (M4)
+
+```
+React + Vite (apps/desktop)  ⇄  Tauri 2 shell (src-tauri)  ⇄  FastAPI loopback
+                                                               (127.0.0.1, token)
+                                                                     │
+                                       ingest → engines → IR → emitter → Tectonic offline
+```
+
+- **Aislamiento local:** el backend solo puede arrancar en loopback
+  (`run_server` rechaza cualquier otro host); CORS admite únicamente orígenes
+  `localhost`/`127.0.0.1`/Tauri y las rutas `/api/*` exigen el token de sesión
+  cuando está configurado. El shell Tauri lanza el backend con un puerto libre
+  y un token UUID por ejecución, y lo mata al cerrar la ventana.
+- **Trabajos y checkpoints (`api/jobs.py`):** cada trabajo vive en
+  `<jobs_dir>/<id>/` con `input/`, `output/`, `checkpoint/` y `previews/`.
+  `job.json` se escribe de forma atómica. El worker ejecuta un hilo por
+  trabajo; `RunContext` reporta `(stage, current, total, message)` y guarda
+  cada página extraída en `checkpoint/pages.jsonl` + `state.json`. Cancelar
+  marca el evento cooperativo y conserva el checkpoint; reanudar reutiliza las
+  páginas ya extraídas en los motores `digital` y `ocr`. Los trabajos que
+  quedaron `queued`/`running` al cerrarse la aplicación se recargan como
+  `interrupted` con `can_resume=true`.
+- **Verificación offline:** la API siempre llama a `verify_tex(..., offline=True)`,
+  de modo que usa `--only-cached` y la caché TeX local precalentada. La caché
+  guarda un manifiesto `.warm-manifest.json` con la versión de plantillas de
+  calentamiento (`cache warm`) para detectar cachés desactualizadas.
+- **Previews:** `/api/jobs/{id}/preview/original/{page}` renderiza la página
+  del PDF original (o la imagen) y `/preview/compiled/{page}` renderiza el PDF
+  compilado; se cachean como PNG en el directorio del trabajo.
+- **Frontend:** `apps/desktop` usa Vite + React 19 sin recursos externos
+  (sin CDN ni fuentes remotas), con polling local del trabajo seleccionado.
+  Tauri se configura con `dragDropEnabled: false` para habilitar el drag & drop
+  HTML5 y una CSP que solo permite `self`, `blob:`, loopback e IPC.
+- **Empaquetado:** en desarrollo el shell busca `.venv`/`uv` y la raíz del
+  proyecto; en releases futuras (M6) puede usar un sidecar
+  `latexscanner-backend` junto al ejecutable o `LATEXSCANNER_BACKEND_BIN`.
 
 ## Limitaciones conocidas (M2)
 

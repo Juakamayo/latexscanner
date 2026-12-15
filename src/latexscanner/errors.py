@@ -33,3 +33,7 @@ class VerificationError(LaTeXScannerError):
 
 class TectonicNotAvailableError(VerificationError):
     """Tectonic is required for verification but is not installed."""
+
+
+class ProcessingCancelledError(LaTeXScannerError):
+    """A long-running operation was cancelled and its checkpoint preserved."""

@@ -1,0 +1,6 @@
+{
+  "identifier": "default",
+  "description": "Permisos mínimos de la ventana principal de LaTeXScanner.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

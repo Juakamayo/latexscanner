@@ -71,6 +71,36 @@ def document_to_images(path: Path, dpi: int = 200) -> list[Image.Image]:
     raise UnsupportedDocumentError(f"Formato no soportado: '{suffix}'.")
 
 
+def render_pdf_page(path: Path, page_index: int, dpi: int = 110) -> Image.Image:
+    """Render one PDF page (0-based) as an RGB image."""
+
+    try:
+        pdf = pdfium.PdfDocument(str(path))
+    except Exception as exc:
+        raise UnsupportedDocumentError(f"No se pudo abrir el PDF '{path.name}': {exc}") from exc
+    try:
+        if page_index < 0 or page_index >= len(pdf):
+            raise UnsupportedDocumentError(f"Página fuera de rango: {page_index + 1}")
+        bitmap = pdf[page_index].render(scale=dpi / 72.0)
+        rendered: Image.Image = bitmap.to_pil().convert("RGB")
+        return rendered
+    finally:
+        pdf.close()
+
+
+def pdf_page_count(path: Path) -> int:
+    """Return the number of pages in a PDF."""
+
+    try:
+        pdf = pdfium.PdfDocument(str(path))
+    except Exception as exc:
+        raise UnsupportedDocumentError(f"No se pudo abrir el PDF '{path.name}': {exc}") from exc
+    try:
+        return len(pdf)
+    finally:
+        pdf.close()
+
+
 def render_pdf_crop(
     path: Path,
     page_index: int,

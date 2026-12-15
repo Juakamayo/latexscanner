@@ -11,6 +11,7 @@ from latexscanner.cli import app
 from latexscanner.config import tex_cache_dir
 from latexscanner.errors import VerificationError
 from latexscanner.verify import (
+    CACHE_WARM_VERSION,
     CompileError,
     CompileResult,
     ErrorKind,
@@ -416,8 +417,10 @@ def test_warm_tex_cache_and_status(tmp_path: Path, monkeypatch: pytest.MonkeyPat
     monkeypatch.setattr(cache_module, "tectonic_version", lambda _p=None: "Tectonic 0.17.0")
     status = tex_cache_status()
     assert status.exists
-    assert status.file_count == 1
-    assert status.size_bytes == 5
+    assert status.file_count == 2
+    assert status.size_bytes > 5
+    assert status.templates_ready
+    assert status.warm_version == CACHE_WARM_VERSION
     assert status.tectonic_version == "Tectonic 0.17.0"
 
     def failing_compile(

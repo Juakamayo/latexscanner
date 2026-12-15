@@ -5,14 +5,16 @@
 LaTeXScanner está pensado para documentos delicados: no envía nada a la nube, no
 usa APIs externas y está diseñado para funcionar en un portátil sin GPU.
 
-> **Estado: M3 (alpha).** Convierte **PDFs digitales** (con capa de texto),
+> **Estado: M4 (alpha).** Convierte **PDFs digitales** (con capa de texto),
 > **PDFs escaneados** e **imágenes** (PNG, JPG, TIFF, BMP, WebP) en `.tex`:
 > títulos, secciones, párrafos, listas, **tablas** (`booktabs`/`tabularx`),
 > **figuras** recortadas (`\includegraphics`), **leyendas** y **fórmulas**
 > (`equation`, con OCR local opcional pix2tex). Tres modos de salida
-> (`hybrid`, `semantic`, `faithful`), orden de lectura para columnas múltiples
-> y **verificación con Tectonic + autofix + caché TeX offline**. Consulta el
-> [roadmap](docs/roadmap.md).
+> (`hybrid`, `semantic`, `faithful`), orden de lectura para columnas múltiples,
+> **verificación con Tectonic + autofix + caché TeX offline** y una
+> **aplicación de escritorio** (Tauri 2 + React + backend FastAPI local) con
+> arrastrar y soltar, progreso por página, cancelar/reanudar y revisión lado a
+> lado original vs PDF compilado. Consulta el [roadmap](docs/roadmap.md).
 
 ## ¿Por qué otro conversor?
 
@@ -57,7 +59,15 @@ uv sync --extra cpu
 
 # Reconocimiento opcional de fórmulas (pix2tex / LaTeX-OCR)
 uv sync --extra formula
+
+# Backend local de la app de escritorio (FastAPI + uvicorn)
+uv sync --extra desktop
 ```
+
+Para la aplicación de escritorio también necesitas Node.js 20+ y Rust estable
+(para compilar el shell Tauri 2). En Linux, instala las dependencias del
+webview según la documentación de Tauri (`libwebkit2gtk-4.1-dev`,
+`libgtk-3-dev`, `libsoup-3.0-dev`, `librsvg2-dev`, `patchelf`).
 
 Los modelos de Docling (~730 MB) no se descargan al instalar:
 
@@ -102,6 +112,9 @@ uv run latexscanner info escaneado.pdf
 # Modo de salida: hybrid (defecto), semantic o faithful
 uv run latexscanner convert documento.pdf -o salida/ --mode semantic
 uv run latexscanner convert documento.pdf -o salida/ --mode faithful
+
+# API local (solo 127.0.0.1) para la app de escritorio o desarrollo web
+uv run latexscanner serve --port 8765
 
 # Gestión de modelos locales
 uv run latexscanner models list
@@ -157,6 +170,51 @@ Modos de salida:
 | `semantic` | Sin flotantes: bloques `center` con leyenda en cursiva y `equation*` |
 | `faithful` | Posición absoluta de cada bloque con `textpos` sobre el tamaño de página original (`\TPGrid{1000}{1000}`) |
 
+## Aplicación de escritorio
+
+La app combina un **shell Tauri 2** con una interfaz **React** en español y un
+**backend FastAPI** que solo escucha en loopback (`127.0.0.1`). Tauri arranca
+el backend automáticamente con un puerto libre y un token aleatorio por sesión
+(`X-LaTeXScanner-Token`), y lo detiene al cerrar la ventana. La verificación
+con Tectonic siempre se ejecuta en modo offline (`offline=True`).
+
+```bash
+# 1) Dependencias Python (incluye backend de escritorio)
+uv sync --extra cpu --extra formula --extra desktop
+
+# 2) Una sola vez con red: caché TeX offline y, si quieres, modelos locales
+uv run latexscanner cache warm
+uv run latexscanner models download docling   # opcional (permite --extra cpu)
+
+# 3) Dependencias y shell de escritorio
+npm --prefix apps/desktop install
+npm --prefix apps/desktop run tauri dev
+```
+
+Flujo sin terminal: arrastra un PDF o imagen, elige modo, motor, DPI y
+verificación, y pulsa **Convertir a LaTeX**. La vista muestra el progreso por
+página, permite **Cancelar** y **Reanudar** (los checkpoints se guardan por
+página en el directorio local de trabajos), y presenta **Revisión lado a lado**
+(original vs. PDF compilado), avisos, correcciones automáticas, errores de
+LaTeX con línea, el código `.tex` con copiar/descargar y el proyecto `.zip`.
+
+- API local: `GET /api/health`, `GET /api/capabilities`, `GET/POST /api/jobs`,
+  `POST /api/jobs/from-path`, `POST /api/jobs/{id}/cancel|resume`,
+  `GET /api/jobs/{id}/tex|pdf|project.zip`,
+  `GET /api/jobs/{id}/preview/{original|compiled}/{page}`. Sin docs públicas
+  (`/docs` deshabilitado) y CORS limitado a orígenes localhost/Tauri.
+- El frontend también funciona en navegador para desarrollo:
+  `uv run latexscanner serve` + `npm --prefix apps/desktop run dev`
+  (`http://127.0.0.1:5173`). Opcionalmente define `LATEXSCANNER_API_TOKEN` y
+  `VITE_API_TOKEN`.
+- Datos locales: `%LOCALAPPDATA%\latexscanner\jobs` (Windows) o
+  `~/.local/share/latexscanner/jobs` (Linux), override
+  `LATEXSCANNER_JOBS_DIR`. Los trabajos interrumpidos al cerrar la app se
+  marcan como reanudables.
+- Empaquetado final con binarios/instaladores (sidecar Python, MSI, AppImage)
+  queda para M6; el shell busca `latexscanner-backend` junto al ejecutable o
+  usa el entorno del proyecto/`uv` en desarrollo.
+
 ## Arquitectura
 
 ```
@@ -169,15 +227,21 @@ Detalle completo en [docs/architecture.md](docs/architecture.md).
 ## Desarrollo
 
 ```bash
-uv sync                      # núcleo (los tests de OCR/Docling se omiten)
+uv sync                      # núcleo + dev (los tests de OCR/Docling se omiten)
 uv run ruff check .
 uv run ruff format --check .
 uv run mypy
 uv run pytest
 
 # Suite completa con motores (los tests de Docling necesitan models download docling)
-uv sync --extra cpu
+uv sync --extra cpu --extra formula --extra desktop
 uv run pytest
+
+# Comprobaciones del escritorio
+npm --prefix apps/desktop ci
+npm --prefix apps/desktop run typecheck
+npm --prefix apps/desktop run build
+cargo check --locked --manifest-path apps/desktop/src-tauri/Cargo.toml
 ```
 
 ## Licencia
@@ -189,12 +253,15 @@ uv run pytest
 ## English summary
 
 **LaTeXScanner** is an offline, privacy-first tool that turns documents into
-compilable LaTeX. Current status: M3 (digital PDFs, scanned PDFs and images →
+compilable LaTeX. Current status: M4 (digital PDFs, scanned PDFs and images →
 `.tex` with sections, lists, tables, figures, captions and formulas; local OCR
 and Docling CPU engines; `hybrid`, `semantic` and `faithful` output modes;
 multi-column reading order; Tectonic verification with iterative autofix and a
-pre-warmable offline TeX package cache). No network access at runtime; models
-(including the optional pix2tex formula model) are downloaded only on request
-with a verifiable SHA-256 manifest or imported offline from a ZIP, and
-`--offline`/`cache warm` cover air-gapped TeX verification. See
-[docs/architecture.md](docs/architecture.md) for details.
+pre-warmable offline TeX package cache; Tauri 2 + React desktop app with a
+loopback-only FastAPI backend, drag & drop, per-page progress, cancel/resume,
+and side-by-side original vs compiled PDF review). No network access at runtime;
+models (including the optional pix2tex formula model) are downloaded only on
+request with a verifiable SHA-256 manifest or imported offline from a ZIP, and
+`--offline`/`cache warm` cover air-gapped TeX verification. Desktop verification
+is always forced offline. See [docs/architecture.md](docs/architecture.md) for
+details.

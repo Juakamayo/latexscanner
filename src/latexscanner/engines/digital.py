@@ -8,6 +8,7 @@ from latexscanner.engines.base import Engine
 from latexscanner.errors import UnsupportedDocumentError
 from latexscanner.ingest.pdf import extract
 from latexscanner.ir.schema import Document
+from latexscanner.progress import RunContext
 
 
 class DigitalPdfEngine(Engine):
@@ -17,7 +18,15 @@ class DigitalPdfEngine(Engine):
     def available(self) -> bool:
         return True
 
-    def parse(self, path: Path, *, dpi: int = 200, assets_dir: Path | None = None) -> Document:
+    def parse(
+        self,
+        path: Path,
+        *,
+        dpi: int = 200,
+        assets_dir: Path | None = None,
+        context: RunContext | None = None,
+    ) -> Document:
+        del dpi, assets_dir
         if path.suffix.lower() != ".pdf":
             raise UnsupportedDocumentError("El motor 'digital' solo admite PDFs con capa de texto.")
-        return extract(path)
+        return extract(path, context=context)
