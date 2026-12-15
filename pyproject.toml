@@ -28,8 +28,17 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-# Reserved for the recognition engines introduced in M1.
-cpu = []
+# Lightweight OCR for images and scanned PDFs (ONNX Runtime, no PyTorch).
+ocr = [
+  "rapidocr>=3.10",
+  "pillow>=10",
+]
+# Full CPU stack: adds Docling (layout + tables) on top of the OCR engine.
+cpu = [
+  "rapidocr>=3.10",
+  "pillow>=10",
+  "docling[rapidocr]>=2.159",
+]
 gpu = []
 
 [project.urls]
@@ -75,7 +84,17 @@ warn_redundant_casts = true
 files = ["src", "tests"]
 
 [[tool.mypy.overrides]]
-module = ["pdfplumber.*", "pdfminer.*", "pypdfium2.*", "pypdf.*", "reportlab.*"]
+module = [
+  "pdfplumber.*",
+  "pdfminer.*",
+  "pypdfium2.*",
+  "pypdf.*",
+  "reportlab.*",
+  "rapidocr.*",
+  "docling.*",
+  "docling_core.*",
+  "PIL.*",
+]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

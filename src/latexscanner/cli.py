@@ -10,10 +10,22 @@ from rich.console import Console
 from rich.table import Table
 
 from latexscanner import __version__
+from latexscanner.errors import LaTeXScannerError
 from latexscanner.ingest import extract
-from latexscanner.ingest.pdf import UnsupportedDocumentError
 from latexscanner.ir.schema import Document
 from latexscanner.latex.emitter import OutputMode, emit
+from latexscanner.models import (
+    CATALOG,
+    ModelSpec,
+    download_bundle,
+    get_spec,
+    import_archive,
+    install_path,
+    installed_bytes,
+    is_installed,
+    remove_bundle,
+    verify_bundle,
+)
 
 app = typer.Typer(
     name="latexscanner",
@@ -21,8 +33,26 @@ app = typer.Typer(
     no_args_is_help=True,
     add_completion=False,
 )
+models_app = typer.Typer(
+    help="Gestiona los modelos locales: estado, descarga explícita e importación offline.",
+    no_args_is_help=True,
+)
+app.add_typer(models_app, name="models")
+
 console = Console()
 err_console = Console(stderr=True)
+
+ENGINE_HELP = "Motor: auto (por defecto), digital, ocr o docling."
+DPI_HELP = "Resolución de renderizado para OCR (72-600)."
+
+
+def _human_size(num_bytes: int) -> str:
+    size = float(num_bytes)
+    for unit in ("B", "KB", "MB", "GB"):
+        if size < 1024 or unit == "GB":
+            return f"{size:.0f} {unit}" if unit == "B" else f"{size:.1f} {unit}"
+        size /= 1024
+    return f"{size:.1f} GB"
 
 
 def _summary_table(document: Document) -> Table:
@@ -32,11 +62,14 @@ def _summary_table(document: Document) -> Table:
     table.add_row("Páginas", str(document.page_count))
     table.add_row("Bloques", str(document.block_count))
     table.add_row("Caracteres", str(document.char_count))
+    table.add_row("Motor", document.engine)
     table.add_row("Capa de texto", "sí (digital)" if document.is_digital else "no (escaneado)")
     table.add_row("Tipo", document.doc_type.value)
     table.add_row("Idioma", document.metadata.language)
     if document.metadata.title:
         table.add_row("Título", document.metadata.title)
+    if document.metadata.author:
+        table.add_row("Autor", document.metadata.author)
     return table
 
 
@@ -45,7 +78,9 @@ def convert(
     source: Annotated[
         Path,
         typer.Argument(
-            help="Documento de entrada (PDF digital en M0).", exists=True, dir_okay=False
+            help="Documento de entrada: PDF, PNG, JPG, TIFF, BMP o WebP.",
+            exists=True,
+            dir_okay=False,
         ),
     ],
     output: Annotated[
@@ -56,6 +91,8 @@ def convert(
         str,
         typer.Option("--mode", "-m", help="Modo de salida: hybrid (por defecto) o semantic."),
     ] = "hybrid",
+    engine: Annotated[str, typer.Option("--engine", "-e", help=ENGINE_HELP)] = "auto",
+    dpi: Annotated[int, typer.Option("--dpi", help=DPI_HELP)] = 200,
 ) -> None:
     """Convierte un documento en un proyecto LaTeX (.tex)."""
 
@@ -66,14 +103,12 @@ def convert(
         raise typer.Exit(code=2) from None
 
     try:
-        with console.status("Extrayendo estructura del documento..."):
-            document = extract(source)
-    except UnsupportedDocumentError as exc:
+        with console.status("Procesando documento..."):
+            document = extract(source, engine=engine, dpi=dpi)
+        result = emit(document, output, output_mode)
+    except LaTeXScannerError as exc:
         err_console.print(f"[red]No se pudo procesar el documento:[/red] {exc}")
         raise typer.Exit(code=1) from None
-
-    try:
-        result = emit(document, output, output_mode)
     except NotImplementedError as exc:
         err_console.print(f"[red]Modo no disponible:[/red] {exc}")
         raise typer.Exit(code=2) from None
@@ -90,12 +125,15 @@ def info(
         Path,
         typer.Argument(help="Documento a inspeccionar.", exists=True, dir_okay=False),
     ],
+    engine: Annotated[str, typer.Option("--engine", "-e", help=ENGINE_HELP)] = "auto",
+    dpi: Annotated[int, typer.Option("--dpi", help=DPI_HELP)] = 200,
 ) -> None:
     """Muestra qué estructura se ha detectado en un documento."""
 
     try:
-        document = extract(source)
-    except UnsupportedDocumentError as exc:
+        with console.status("Analizando documento..."):
+            document = extract(source, engine=engine, dpi=dpi)
+    except LaTeXScannerError as exc:
         err_console.print(f"[red]No se pudo procesar el documento:[/red] {exc}")
         raise typer.Exit(code=1) from None
 
@@ -105,7 +143,9 @@ def info(
         console.print(f"[bold]Página {page.index + 1}[/bold] ({len(page.blocks)} bloques)")
         for block in page.blocks:
             preview = block.text if len(block.text) <= 70 else block.text[:67] + "..."
-            console.print(f"  [{block.type.value}] {preview}")
+            preview = preview.replace("\n", " ")
+            extra = f" ({block.confidence:.0%})" if block.source.value == "ocr" else ""
+            console.print(f"  [{block.type.value}]{extra} {preview}")
 
 
 @app.command()
@@ -113,6 +153,144 @@ def version() -> None:
     """Muestra la versión instalada."""
 
     console.print(f"latexscanner {__version__}")
+
+
+# --------------------------------------------------------------------------- models
+
+
+def _model_status(spec: ModelSpec) -> str:
+    installed = is_installed(spec)
+    if spec.bundled:
+        return "incluido (instalado)" if installed else "incluido (falta el extra ocr)"
+    if installed:
+        return f"instalado ({_human_size(installed_bytes(spec))})"
+    return "no instalado"
+
+
+def _print_models() -> None:
+    table = Table(title="Modelos locales")
+    table.add_column("ID", style="bold")
+    table.add_column("Modelo")
+    table.add_column("Tier")
+    table.add_column("Licencia")
+    table.add_column("Tamaño aprox.")
+    table.add_column("Estado")
+    for spec in CATALOG:
+        table.add_row(
+            spec.id,
+            spec.display_name,
+            spec.tier,
+            spec.license,
+            _human_size(spec.approx_size_bytes),
+            _model_status(spec),
+        )
+    console.print(table)
+
+
+@models_app.command("list")
+def models_list() -> None:
+    """Lista los modelos disponibles y su estado local."""
+
+    _print_models()
+
+
+@models_app.command("status")
+def models_status() -> None:
+    """Muestra el estado de los modelos locales."""
+
+    _print_models()
+
+
+@models_app.command("download")
+def models_download(
+    model_id: Annotated[str, typer.Argument(help="ID del modelo (ver 'models list').")],
+) -> None:
+    """Descarga un modelo al directorio local de modelos (única operación con red)."""
+
+    spec = get_spec(model_id)
+    if spec is None:
+        valid = ", ".join(item.id for item in CATALOG)
+        err_console.print(f"[red]Modelo desconocido:[/red] {model_id}. Disponibles: {valid}.")
+        raise typer.Exit(code=2)
+    if is_installed(spec):
+        console.print(f"[green]{spec.id}[/green] ya está instalado en {install_path(spec)}")
+        return
+    try:
+        with console.status(f"Descargando {spec.id} (puede tardar varios minutos)..."):
+            target = download_bundle(spec, progress=False)
+    except LaTeXScannerError as exc:
+        err_console.print(f"[red]No se pudo descargar el modelo:[/red] {exc}")
+        raise typer.Exit(code=1) from None
+    console.print(f"[green]Modelo instalado:[/green] {target}")
+
+
+@models_app.command("verify")
+def models_verify(
+    model_id: Annotated[
+        str | None, typer.Argument(help="ID del modelo; si se omite, verifica todos.")
+    ] = None,
+) -> None:
+    """Comprueba la integridad SHA-256 de los modelos descargados."""
+
+    if model_id is None:
+        specs = list(CATALOG)
+    else:
+        spec = get_spec(model_id)
+        if spec is None:
+            valid = ", ".join(item.id for item in CATALOG)
+            err_console.print(f"[red]Modelo desconocido:[/red] {model_id}. Disponibles: {valid}.")
+            raise typer.Exit(code=2)
+        specs = [spec]
+
+    failures = 0
+    for spec in specs:
+        problems = verify_bundle(spec)
+        if not problems:
+            console.print(f"[green]OK[/green] {spec.id}")
+            continue
+        failures += 1
+        console.print(f"[red]FALLO[/red] {spec.id}: " + "; ".join(problems))
+    if failures:
+        raise typer.Exit(code=1)
+
+
+@models_app.command("remove")
+def models_remove(
+    model_id: Annotated[str, typer.Argument(help="ID del modelo a eliminar.")],
+) -> None:
+    """Elimina un modelo descargado del disco."""
+
+    spec = get_spec(model_id)
+    if spec is None:
+        valid = ", ".join(item.id for item in CATALOG)
+        err_console.print(f"[red]Modelo desconocido:[/red] {model_id}. Disponibles: {valid}.")
+        raise typer.Exit(code=2)
+    try:
+        removed = remove_bundle(spec)
+    except LaTeXScannerError as exc:
+        err_console.print(f"[red]No se pudo eliminar:[/red] {exc}")
+        raise typer.Exit(code=1) from None
+    if removed:
+        console.print(f"[green]Eliminado:[/green] {model_id}")
+    else:
+        console.print(f"{model_id} no estaba instalado.")
+
+
+@models_app.command("import")
+def models_import(
+    archive: Annotated[
+        Path,
+        typer.Argument(help="ZIP con modelos copiado desde otro equipo (USB, red interna)."),
+    ],
+) -> None:
+    """Importa modelos sin conexión desde un archivo ZIP."""
+
+    try:
+        root = import_archive(archive)
+    except LaTeXScannerError as exc:
+        err_console.print(f"[red]No se pudo importar:[/red] {exc}")
+        raise typer.Exit(code=1) from None
+    console.print(f"[green]Modelos importados en:[/green] {root}")
 
 
 if __name__ == "__main__":

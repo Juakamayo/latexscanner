@@ -7,6 +7,11 @@ import re
 from latexscanner.ir.schema import DocType
 
 _DIGITAL_CHAR_THRESHOLD = 80
+#: A page "carries text" from this many characters on (a page number or a lone
+#: heading still counts). Scanned pages have 0 characters.
+_MIN_PAGE_CHARS = 20
+#: Minimum share of text-bearing pages for a PDF to be treated as digital.
+_MIN_TEXT_PAGE_RATIO = 0.8
 
 _SPANISH_HINTS = {
     "el",
@@ -108,9 +113,18 @@ def detect_language(text: str) -> str:
 
 
 def is_digital(chars_per_page: list[int]) -> bool:
-    """A PDF is considered digital when pages carry a real text layer."""
+    """Whether a PDF can be extracted from its own text layer.
+
+    Requires most pages to carry text (``>= 20`` chars) and enough text on
+    average. Sparse pages (a lone heading, a page number) are fine; mostly
+    empty or mixed PDFs go to a layout/OCR engine instead of silently
+    producing empty pages.
+    """
 
     if not chars_per_page:
+        return False
+    text_pages = sum(1 for count in chars_per_page if count >= _MIN_PAGE_CHARS)
+    if text_pages / len(chars_per_page) < _MIN_TEXT_PAGE_RATIO:
         return False
     average = sum(chars_per_page) / len(chars_per_page)
     return average >= _DIGITAL_CHAR_THRESHOLD

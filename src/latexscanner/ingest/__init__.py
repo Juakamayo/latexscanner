@@ -1,29 +1,33 @@
-"""Input ingestion: classify the file and route it to the right extractor."""
+"""Input ingestion: classify the file and route it to the right engine."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from latexscanner.ingest import pdf
 from latexscanner.ir.schema import Document
+from latexscanner.preprocess.render import (
+    IMAGE_SUFFIXES,
+    PDF_SUFFIXES,
+    SUPPORTED_SUFFIXES,
+)
 
-SUPPORTED_SUFFIXES = {".pdf"}
 
-
-def extract(path: Path) -> Document:
+def extract(
+    path: Path,
+    *,
+    engine: str = "auto",
+    dpi: int = 200,
+    assets_dir: Path | None = None,
+) -> Document:
     """Extract any supported document into the IR.
 
-    M0 only supports digital PDFs. Images and scanned PDFs are routed to OCR
-    engines in M1.
+    Thin wrapper around :func:`latexscanner.engines.router.parse` kept as the
+    stable ingestion entry point used by the CLI and tests.
     """
 
-    suffix = path.suffix.lower()
-    if suffix not in SUPPORTED_SUFFIXES:
-        raise pdf.UnsupportedDocumentError(
-            f"Unsupported input '{suffix}'. M0 supports: {', '.join(sorted(SUPPORTED_SUFFIXES))}. "
-            "Images and scans arrive with the OCR engine in M1."
-        )
-    return pdf.extract(path)
+    from latexscanner.engines.router import parse
+
+    return parse(path, engine=engine, dpi=dpi, assets_dir=assets_dir)
 
 
-__all__ = ["SUPPORTED_SUFFIXES", "extract"]
+__all__ = ["IMAGE_SUFFIXES", "PDF_SUFFIXES", "SUPPORTED_SUFFIXES", "extract"]

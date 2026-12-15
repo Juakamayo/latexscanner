@@ -73,8 +73,10 @@ def test_detects_spanish(sample_pdf: Path) -> None:
     assert document.metadata.language == "spanish"
 
 
-def test_rejects_scanned_pdf(tmp_path: Path) -> None:
+def test_rejects_scanned_pdf_with_digital_engine(tmp_path: Path) -> None:
     from reportlab.pdfgen import canvas
+
+    from latexscanner.ingest.pdf import extract as extract_digital
 
     path = tmp_path / "blank.pdf"
     pdf = canvas.Canvas(str(path), pagesize=(595, 842))
@@ -82,4 +84,38 @@ def test_rejects_scanned_pdf(tmp_path: Path) -> None:
     pdf.save()
 
     with pytest.raises(UnsupportedDocumentError):
-        extract(path)
+        extract_digital(path)
+
+
+def test_headings_levels_when_title_shares_page(tmp_path: Path) -> None:
+    from reportlab.pdfgen import canvas
+
+    path = tmp_path / "headings.pdf"
+    pdf = canvas.Canvas(str(path), pagesize=(595, 842))
+    pdf.setFont("Helvetica-Bold", 22)
+    pdf.drawString(72, 760, "Manual de Uso")
+    pdf.setFont("Helvetica-Bold", 16)
+    pdf.drawString(72, 700, "Introduccion")
+    pdf.setFont("Helvetica-Bold", 13)
+    pdf.drawString(72, 660, "Detalle tecnico")
+    pdf.setFont("Helvetica", 11)
+    for offset, line in enumerate(
+        (
+            "Texto normal del cuerpo con suficiente longitud para superar el umbral digital.",
+            "Segunda linea del mismo parrafo para que el extractor lo reconozca sin problemas.",
+            "Tercera linea del mismo parrafo para que el extractor lo reconozca sin problemas.",
+        )
+    ):
+        pdf.drawString(72, 620 - offset * 14, line)
+    pdf.showPage()
+    pdf.save()
+
+    document = extract(path)
+    blocks = document.pages[0].blocks
+    title = next(block for block in blocks if block.type is BlockType.TITLE)
+    sections = [block for block in blocks if block.type is BlockType.SECTION]
+    assert title.text == "Manual de Uso"
+    assert [(block.text, block.level) for block in sections] == [
+        ("Introduccion", 1),
+        ("Detalle tecnico", 2),
+    ]

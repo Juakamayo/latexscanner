@@ -5,7 +5,7 @@ Cada hito tiene un criterio de aceptación verificable.
 | Hito | Entregable | Criterio de aceptación | Estado |
 |---|---|---|---|
 | **M0** | Scaffold, CLI, IR, PDF digital → `.tex`, tests, CI | `latexscanner convert x.pdf` genera un `.tex` que compila, en Windows y Linux | ✅ |
-| **M1** | Docling CPU + clasificador + model manager | PDFs escaneados producen IR con bboxes y tipos de bloque | ⏳ |
+| **M1** | Docling CPU + clasificador + model manager | PDFs escaneados producen IR con bboxes y tipos de bloque | ✅ |
 | **M2** | Emisor híbrido: secciones, listas, tablas, figuras, fórmulas | ≥80 % de los fixtures compila; CER < 2 % en PDFs digitales | ⏳ |
 | **M3** | Verificación con Tectonic + autofix + caché offline | Errores de compilación < 10 % tras autofix | ⏳ |
 | **M4** | App Tauri + API + drag & drop + revisión lado a lado | Flujo completo sin terminal | ⏳ |
@@ -14,7 +14,7 @@ Cada hito tiene un criterio de aceptación verificable.
 
 ## Detalle por hito
 
-### M0 — Base (actual)
+### M0 — Base ✅
 
 - Repo, licencia, CI (Windows + Ubuntu).
 - IR Pydantic.
@@ -23,13 +23,24 @@ Cada hito tiene un criterio de aceptación verificable.
 - CLI `convert`, `info`, `version`.
 - Tests unitarios + fixtures reproducibles.
 
-### M1 — Motores y OCR
+### M1 — Motores y OCR ✅
 
-- Integración de Docling como motor estándar (CPU).
-- Clasificación digital/escaneado y tipo de documento.
-- Render de páginas a imagen (pypdfium2) + preproceso básico.
-- Gestor de modelos: catálogo, hash, descarga reanudable, importación offline.
-- OCR para PDFs escaneados (Tesseract o RapidOCR).
+- Router de motores (`auto`, `digital`, `ocr`, `docling`) con clasificación
+  digital/escaneado/mixto por página y tipo de documento.
+- OCR ligero con RapidOCR (ONNX Runtime, modelos incluidos en el paquete, sin
+  descargas ni PyTorch) para PDFs escaneados e imágenes (PNG, JPG, TIFF, BMP,
+  WebP): líneas → párrafos, títulos, secciones, listas, encabezados y pies.
+- Motor Docling (CPU) con layout, orden de lectura y TableFormer; usa solo los
+  modelos locales de `<models_dir>/docling` y fuerza el modo offline de
+  Hugging Face / Transformers.
+- Render de páginas a imagen con pypdfium2 (`--dpi`, 72-600) y preproceso
+  básico (carga normalizada a RGB).
+- Gestor de modelos: catálogo con licencias y tamaño, descarga explícita,
+  descarga de archivos reanudable con verificación SHA-256, manifiesto de
+  integridad (`models verify`) e importación offline desde ZIP.
+- CLI: `--engine`, `--dpi` y grupo `models list|status|download|verify|import|remove`.
+- Tests de OCR, Docling, router y modelos (los motores opcionales se omiten si
+  no están instalados).
 
 ### M2 — Emisor completo
 

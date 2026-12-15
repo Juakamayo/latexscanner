@@ -1,4 +1,4 @@
-"""Shared contracts for recognition engines (Docling, OCR, VLM...)."""
+"""Shared contract for recognition engines."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from latexscanner.ir.schema import Document
 
 
 class Engine(ABC):
-    """A recognition engine turns a file into the IR."""
+    """A recognition engine turns a document into the IR."""
 
     name: str = "base"
     #: Hardware tier required by this engine: "cpu" or "gpu".
@@ -17,23 +17,12 @@ class Engine(ABC):
 
     @abstractmethod
     def available(self) -> bool:
-        """Whether the engine's dependencies/models are installed."""
+        """Whether the engine's Python dependencies are installed."""
 
     @abstractmethod
-    def parse(self, path: Path) -> Document:
-        """Parse ``path`` into the IR."""
+    def parse(self, path: Path, *, dpi: int = 200, assets_dir: Path | None = None) -> Document:
+        """Parse ``path`` into the IR.
 
-
-class DigitalPdfEngine(Engine):
-    """Built-in extractor for born-digital PDFs (no models required)."""
-
-    name = "digital-pdf"
-    tier = "cpu"
-
-    def available(self) -> bool:
-        return True
-
-    def parse(self, path: Path) -> Document:
-        from latexscanner.ingest.pdf import extract
-
-        return extract(path)
+        ``dpi`` controls PDF rasterisation for engines that work on images.
+        ``assets_dir``, when given, lets engines dump cropped media (figures).
+        """

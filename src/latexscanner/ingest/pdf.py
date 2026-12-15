@@ -12,6 +12,7 @@ from typing import Any
 
 import pdfplumber
 
+from latexscanner.errors import UnsupportedDocumentError
 from latexscanner.ingest.classify import detect_doc_type, detect_language, is_digital
 from latexscanner.ir.reading_order import sort_blocks
 from latexscanner.ir.schema import (
@@ -25,10 +26,6 @@ from latexscanner.ir.schema import (
     Page,
     TextStyle,
 )
-
-
-class UnsupportedDocumentError(RuntimeError):
-    """Raised when a document cannot be handled by the digital extractor."""
 
 
 @dataclass
@@ -141,7 +138,7 @@ def _merge_lines(lines: list[_Line]) -> list[_Line]:
         vertical_gap = line.top - previous.bottom
         continues = vertical_gap <= previous.size * 0.9
 
-        if same_style and continues and not _starts_block(line.text):
+        if same_style and continues and not starts_block(line.text):
             joiner = "" if previous.text.endswith("-") and not previous.text.endswith("--") else " "
             merged[-1] = _Line(
                 text=previous.text + joiner + line.text.lstrip(),
@@ -159,7 +156,9 @@ def _merge_lines(lines: list[_Line]) -> list[_Line]:
     return merged
 
 
-def _starts_block(text: str) -> bool:
+def starts_block(text: str) -> bool:
+    """Whether a line looks like the start of a list item."""
+
     stripped = text.lstrip()
     if not stripped:
         return False
@@ -177,12 +176,18 @@ def _body_size(lines: list[_Line]) -> float:
     return max(weights.items(), key=lambda item: item[1])[0]
 
 
-def _heading_levels(lines: list[_Line], body: float) -> list[float]:
-    sizes = {
-        round(line.size, 1)
-        for line in lines
-        if round(line.size, 1) >= body * 1.15 and len(line.text.strip()) <= 120
-    }
+def _heading_levels(lines: list[_Line], body: float, page_index: int) -> list[float]:
+    sizes: set[float] = set()
+    for line in lines:
+        if len(line.text.strip()) > 120:
+            continue
+        size = round(line.size, 1)
+        # The largest text on the first page is the document title, not a
+        # heading: it must not consume heading level 1.
+        if page_index == 0 and size >= body * 1.6:
+            continue
+        if size >= body * 1.15:
+            sizes.add(size)
     return sorted(sizes, reverse=True)
 
 
@@ -209,7 +214,7 @@ def _classify_line(
     if size >= body * 1.15 and size in levels:
         level = min(levels.index(size) + 1, 3)
         return BlockType.SECTION, level
-    if _starts_block(text):
+    if starts_block(text):
         return BlockType.LIST_ITEM, None
     return BlockType.PARAGRAPH, None
 
@@ -226,7 +231,7 @@ def _extract_page(page: Any, index: int) -> tuple[Page, int]:
     merged = _merge_lines(lines)
 
     body = _body_size(merged)
-    levels = _heading_levels(merged, body)
+    levels = _heading_levels(merged, body, index)
 
     blocks: list[Block] = []
     for order, line in enumerate(merged):
@@ -275,8 +280,15 @@ def _meta_value(metadata: dict[str, Any], key: str) -> str | None:
     return text
 
 
+def probe(path: Path) -> list[int]:
+    """Return the number of text-layer characters per page (fast check)."""
+
+    with pdfplumber.open(path) as pdf:
+        return [len(page.chars or []) for page in pdf.pages]
+
+
 def extract(path: Path) -> Document:
-    """Extract a digital PDF into the IR."""
+    """Extract a fully digital PDF into the IR."""
 
     with pdfplumber.open(path) as pdf:
         metadata = pdf.metadata or {}
@@ -291,6 +303,7 @@ def extract(path: Path) -> Document:
         pages=pages,
         source_path=str(path),
         is_digital=is_digital(chars_per_page),
+        engine="digital",
         metadata=DocumentMetadata(
             title=_meta_value(metadata, "Title"),
             author=_meta_value(metadata, "Author"),
@@ -307,14 +320,15 @@ def extract(path: Path) -> Document:
 
     if not document.is_digital:
         raise UnsupportedDocumentError(
-            "The PDF has no usable text layer (scanned document). "
-            "OCR engines arrive in M1; use a digital PDF for now."
+            "El PDF no tiene una capa de texto utilizable en todas sus páginas "
+            "(escaneado o mixto). Usa --engine ocr o --engine docling, o deja "
+            "que el motor automático lo elija."
         )
 
     if document.block_count == 0:
-        raise UnsupportedDocumentError("No text blocks could be extracted from the PDF.")
+        raise UnsupportedDocumentError("No se pudo extraer ningún bloque de texto del PDF.")
 
     return document
 
 
-__all__ = ["DocType", "UnsupportedDocumentError", "extract"]
+__all__ = ["DocType", "UnsupportedDocumentError", "extract", "probe", "starts_block"]

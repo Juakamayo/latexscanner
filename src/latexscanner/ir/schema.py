@@ -8,6 +8,7 @@ toolkits. ``y`` grows downwards.
 from __future__ import annotations
 
 from enum import StrEnum
+from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
@@ -114,6 +115,8 @@ class Block(BaseModel):
     confidence: float = Field(default=1.0, ge=0.0, le=1.0)
     reading_order: int = 0
     source: BlockSource = BlockSource.DIGITAL
+    #: Engine-specific payload (e.g. table HTML, picture availability).
+    data: dict[str, Any] = Field(default_factory=dict)
 
 
 class Page(BaseModel):
@@ -145,6 +148,8 @@ class Document(BaseModel):
     source_path: str | None = None
     doc_type: DocType = DocType.UNKNOWN
     is_digital: bool = False
+    #: Engine that produced this document ("digital", "ocr", "docling").
+    engine: str = "digital"
 
     @property
     def text(self) -> str:
