@@ -12,6 +12,7 @@ venv/
 .pytest_cache/
 .coverage
 .coverage.*
+coverage.xml
 htmlcov/
 
 # uv
@@ -21,6 +22,7 @@ htmlcov/
 node_modules/
 apps/desktop/dist/
 apps/desktop/src-tauri/target/
+apps/desktop/src-tauri/gen/
 *.tsbuildinfo
 
 # Local tools and models (never committed)
@@ -39,8 +41,19 @@ output/
 *.out
 *.toc
 *.synctex.gz
+*.synctex(busy)
 *.fls
 *.fdb_latexmk
+*.bbl
+*.blg
+*.lof
+*.lot
+*.xdv
+*.bcf
+*.run.xml
+*.nav
+*.snm
+*.vrb
 
 # OS / editors
 .DS_Store
@@ -49,6 +62,12 @@ desktop.ini
 .idea/
 .vscode/
 *.swp
+
+# SEAS local agent tooling (never committed)
+.seas/
+.opencode/
+AGENTS.md
+opencode.json
 
 # Secrets / local env
 .env
