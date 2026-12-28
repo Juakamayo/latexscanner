@@ -9,6 +9,7 @@ back to plain text or to the optional formula model.
 from __future__ import annotations
 
 import re
+import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
@@ -78,6 +79,7 @@ _COMMANDS = {
     "\u2248": r"\approx",
     "\u221e": r"\infty",
     "\u2208": r"\in",
+    "\u2209": r"\notin",
     "\u2192": r"\to",
     "\u2202": r"\partial",
     "\u2207": r"\nabla",
@@ -181,6 +183,21 @@ def join_glyphs(glyphs: Sequence[Glyph]) -> str:
         parts.append(glyph.text)
         previous = glyph
     return "".join(parts)
+
+
+def merge_negations(glyphs: list[Glyph]) -> list[Glyph]:
+    """TeX prints a not-equal sign as a slash of no width followed by ``=``."""
+
+    merged: list[Glyph] = []
+    for glyph in glyphs:
+        if merged and merged[-1].text == "\u0338":
+            slash = merged[-1]
+            negated = unicodedata.normalize("NFC", glyph.text + slash.text)
+            if len(negated) == 1 and abs(glyph.x0 - slash.x0) < glyph.size:
+                merged[-1] = replace(glyph, text=negated)
+                continue
+        merged.append(glyph)
+    return merged
 
 
 def _is_math_italic(glyph: Glyph) -> bool:
@@ -483,4 +500,132 @@ def formula_latex(glyphs: Sequence[Glyph], rules: Sequence[Rule] = ()) -> str | 
     return latex
 
 
-__all__ = ["WORD_GAP", "Glyph", "Rule", "decode_symbol", "formula_latex", "join_glyphs"]
+#: Fonts that TeX and Word use only inside formulas.
+_MATH_FONT = re.compile(
+    r"(cmmi|cmsy|cmex|cmbsy|cmmib|msam|msbm|lmmi|lmsy|lmex|lmmath|mtmi|mtsy|mtex|cambriamath)",
+    re.IGNORECASE,
+)
+_BULLETS = set("\u2022\u25e6\u25aa\u25cf\u22c4")
+#: ``(kind, value)`` with kind ``text``, ``math`` (LaTeX), ``superscript`` or ``subscript``.
+Span = tuple[str, str]
+
+
+def _glyph_kinds(glyphs: Sequence[Glyph], size: float) -> list[str]:
+    """``M`` for math, ``T`` for text and ``N`` for what may belong to either."""
+
+    kinds: list[str] = []
+    for glyph in glyphs:
+        if glyph.text in _BULLETS:
+            kinds.append("T")
+        elif _MATH_FONT.search(glyph.fontname) or (
+            glyph.size < size * 0.85 and not glyph.text.isspace()
+        ):
+            kinds.append("M")
+        elif glyph.text.isspace() or glyph.text in _PLAIN or glyph.text in _COMMANDS:
+            kinds.append("N")
+        else:
+            kinds.append("T")
+    for match in re.finditer(r"T+", "".join(kinds)):
+        word = "".join(glyph.text for glyph in glyphs[match.start() : match.end()])
+        if word in _FUNCTIONS:
+            kinds[match.start() : match.end()] = "N" * len(word)
+    return kinds
+
+
+def _trim(glyphs: Sequence[Glyph], kinds: list[str], start: int, end: int) -> tuple[int, int]:
+    """Give back to the text the neutral glyphs around a formula."""
+
+    def gap(index: int) -> bool:
+        return glyphs[index].x0 - glyphs[index - 1].x1 > WORD_GAP * glyphs[index].size
+
+    joiners = set("+-=<>/\u2212\u2260\u2264\u2265\u2248\u00b1\u00d7\u00b7\u2192\u2208\u2209")
+    first = next(i for i in range(start, end) if kinds[i] == "M")
+    last = next(i for i in reversed(range(start, end)) if kinds[i] == "M")
+    # A neighbour stays when it touches the formula or an operator links it.
+    left = first
+    while left > start:
+        char = glyphs[left - 1].text
+        if char.isspace() or char in ",;:.!'":
+            break
+        if gap(left) and char not in joiners and glyphs[left].text not in joiners:
+            break
+        left -= 1
+    right = last + 1
+    while right < end:
+        char = glyphs[right].text
+        if char.isspace():
+            break
+        if gap(right) and char not in joiners and glyphs[right - 1].text not in joiners:
+            break
+        right += 1
+    while right > last + 1 and glyphs[right - 1].text in ".,;:!'-":
+        right -= 1
+
+    def count(chars: str) -> int:
+        return sum(g.text in chars for g in glyphs[left:right])
+
+    while right > last + 1 and glyphs[right - 1].text in ")]" and count(")]") > count("(["):
+        right -= 1
+    while left < first and glyphs[left].text in "([" and count("([") > count(")]"):
+        left += 1
+    return left, right
+
+
+def inline_spans(glyphs: Sequence[Glyph], size: float, rules: Sequence[Rule] = ()) -> list[Span]:
+    """Split a line of text, sorted by ``x0``, into text and inline formulas."""
+
+    kinds = _glyph_kinds(glyphs, size)
+    spans: list[Span] = []
+    done = 0
+
+    def add_text(until: int) -> None:
+        if until > done:
+            text = join_glyphs(glyphs[done:until])
+            if done and glyphs[done].x0 - max(g.x1 for g in glyphs[:done][-6:]) > WORD_GAP * size:
+                text = f" {text}"
+            spans.append(("text", text))
+
+    for match in re.finditer(r"[MN]+", "".join(kinds)):
+        if "M" not in match.group():
+            continue
+        start, end = _trim(glyphs, kinds, match.start(), match.end())
+        part = glyphs[start:end]
+        inner = [
+            rule
+            for rule in rules
+            if part[0].x0 - 0.2 * size <= rule.x0
+            and rule.x1 <= max(g.x1 for g in part) + 0.2 * size
+        ]
+        kind, value = "math", ""
+        if all(g.size < size * 0.85 for g in part) and not inner:
+            bases = sorted(g.base for g in glyphs if g.size >= size * 0.85)
+            rise = bases[len(bases) // 2] - part[0].base if bases else 0.0
+            if abs(rise) < 0.08 * size:
+                continue
+            kind = "superscript" if rise > 0 else "subscript"
+            value = join_glyphs(part)
+        else:
+            parsed = _parse(part, inner)
+            if parsed is None or r"\mathrm{" in parsed.latex:
+                continue
+            value = parsed.latex
+        add_text(start)
+        if start and glyphs[start].x0 - glyphs[start - 1].x1 > WORD_GAP * size:
+            spans.append(("text", " "))
+        spans.append((kind, value))
+        done = end
+    add_text(len(glyphs))
+    return spans
+
+
+__all__ = [
+    "WORD_GAP",
+    "Glyph",
+    "Rule",
+    "Span",
+    "decode_symbol",
+    "formula_latex",
+    "inline_spans",
+    "join_glyphs",
+    "merge_negations",
+]

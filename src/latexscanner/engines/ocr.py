@@ -19,6 +19,7 @@ from latexscanner.errors import (
     EngineNotAvailableError,
 )
 from latexscanner.ingest.classify import detect_doc_type, detect_language
+from latexscanner.ingest.furniture import mark_page_furniture
 from latexscanner.ingest.pdf import starts_block
 from latexscanner.ir.reading_order import layout_order
 from latexscanner.ir.schema import (
@@ -358,6 +359,7 @@ class OcrEngine(Engine):
             if context is not None:
                 context.page_done(page)
 
+        mark_page_furniture(pages)
         document = Document(pages=pages, source_path=str(path), is_digital=False, engine=self.name)
         text = document.text
         document.metadata.language = detect_language(text)
