@@ -114,3 +114,28 @@ def test_benchmark_fixtures_compile_offline_after_warm_up(
     ]
     result = compile_offline_metric(tex_paths)
     assert (result.status, result.percent) == ("measured", 100.0)
+
+
+def test_tex_pdf_round_trip(warmed_cache: Path, tmp_path: Path) -> None:
+    """TeX engines store no space characters, unlike the synthetic fixtures."""
+
+    del warmed_cache
+    tex_path = tmp_path / "paper.tex"
+    tex_path.write_text(
+        "\\documentclass{article}\n\\usepackage{amsmath}\n\\begin{document}\n"
+        "\\section{Introduction}\n"
+        "An ordinary paragraph with enough words to be wrapped over more than one line of "
+        "the page, so that justified spaces are stretched and shrunk.\n"
+        "\\begin{equation} x_{1} + y^{2} = \\alpha z \\end{equation}\n"
+        "\\end{document}\n",
+        encoding="utf-8",
+    )
+    compiled = compile_tex(tex_path, offline=True, tectonic_path=TECTONIC)
+    assert compiled.pdf_path is not None, compiled.output
+
+    result = emit(extract(compiled.pdf_path), tmp_path / "out")
+    tex = result.tex_path.read_text(encoding="utf-8")
+    assert "An ordinary paragraph with enough words to be wrapped over more than one line" in tex
+    assert r"\section*{1 Introduction}" in tex
+    assert r"x_{1} + y^{2} = \alpha z \tag{1}" in tex
+    assert verify_tex(result.tex_path, offline=True, tectonic_path=TECTONIC).ok
