@@ -2,7 +2,12 @@
 
 from __future__ import annotations
 
+import sys
+import threading
+from collections.abc import Iterator
+from contextlib import AbstractContextManager, contextmanager, nullcontext
 from pathlib import Path
+from typing import Any
 
 import pypdfium2 as pdfium
 from PIL import Image
@@ -15,6 +20,42 @@ PDF_SUFFIXES = {".pdf"}
 SUPPORTED_SUFFIXES = PDF_SUFFIXES | IMAGE_SUFFIXES
 
 DEFAULT_IMAGE_DPI = 96.0
+
+
+#: PDFium is not thread-safe, and the desktop API renders previews while a worker
+#: thread renders pages of the same document. Every PDFium call goes through here.
+_PDFIUM_LOCK = threading.Lock()
+
+
+def _docling_lock() -> AbstractContextManager[Any]:
+    """Docling guards its own PDFium calls with this lock; share it once loaded."""
+
+    lock = getattr(sys.modules.get("docling.utils.locks"), "pypdfium2_lock", None)
+    return lock if lock is not None else nullcontext()
+
+
+@contextmanager
+def _open_pdf(path: Path) -> Iterator[Any]:
+    with _PDFIUM_LOCK, _docling_lock():
+        try:
+            pdf = pdfium.PdfDocument(str(path))
+        except Exception as exc:
+            raise UnsupportedDocumentError(f"No se pudo abrir el PDF '{path.name}': {exc}") from exc
+        try:
+            yield pdf
+        finally:
+            pdf.close()
+
+
+def _to_rgb(bitmap: Any) -> Image.Image:
+    """Copy a PDFium bitmap and free it now, while the lock is still held."""
+
+    try:
+        # convert() may return the same buffer-backed image, hence the copy.
+        image: Image.Image = bitmap.to_pil().convert("RGB").copy()
+        return image
+    finally:
+        bitmap.close()
 
 
 def load_image(path: Path) -> Image.Image:
@@ -45,19 +86,12 @@ def image_dpi(path: Path) -> float:
 def render_pdf_pages(path: Path, dpi: int = 200) -> list[Image.Image]:
     """Render every PDF page to an RGB image at ``dpi``."""
 
-    try:
-        pdf = pdfium.PdfDocument(str(path))
-    except Exception as exc:
-        raise UnsupportedDocumentError(f"No se pudo abrir el PDF '{path.name}': {exc}") from exc
-    try:
+    with _open_pdf(path) as pdf:
         scale = dpi / 72.0
         images: list[Image.Image] = []
         for index in range(len(pdf)):
-            bitmap = pdf[index].render(scale=scale)
-            images.append(bitmap.to_pil().convert("RGB"))
+            images.append(_to_rgb(pdf[index].render(scale=scale)))
         return images
-    finally:
-        pdf.close()
 
 
 def document_to_images(path: Path, dpi: int = 200) -> list[Image.Image]:
@@ -74,31 +108,17 @@ def document_to_images(path: Path, dpi: int = 200) -> list[Image.Image]:
 def render_pdf_page(path: Path, page_index: int, dpi: int = 110) -> Image.Image:
     """Render one PDF page (0-based) as an RGB image."""
 
-    try:
-        pdf = pdfium.PdfDocument(str(path))
-    except Exception as exc:
-        raise UnsupportedDocumentError(f"No se pudo abrir el PDF '{path.name}': {exc}") from exc
-    try:
+    with _open_pdf(path) as pdf:
         if page_index < 0 or page_index >= len(pdf):
             raise UnsupportedDocumentError(f"Página fuera de rango: {page_index + 1}")
-        bitmap = pdf[page_index].render(scale=dpi / 72.0)
-        rendered: Image.Image = bitmap.to_pil().convert("RGB")
-        return rendered
-    finally:
-        pdf.close()
+        return _to_rgb(pdf[page_index].render(scale=dpi / 72.0))
 
 
 def pdf_page_count(path: Path) -> int:
     """Return the number of pages in a PDF."""
 
-    try:
-        pdf = pdfium.PdfDocument(str(path))
-    except Exception as exc:
-        raise UnsupportedDocumentError(f"No se pudo abrir el PDF '{path.name}': {exc}") from exc
-    try:
+    with _open_pdf(path) as pdf:
         return len(pdf)
-    finally:
-        pdf.close()
 
 
 def render_pdf_crop(
@@ -111,11 +131,7 @@ def render_pdf_crop(
 ) -> Image.Image:
     """Render a region of a PDF page (top-left point coordinates) as an image."""
 
-    try:
-        pdf = pdfium.PdfDocument(str(path))
-    except Exception as exc:
-        raise UnsupportedDocumentError(f"No se pudo abrir el PDF '{path.name}': {exc}") from exc
-    try:
+    with _open_pdf(path) as pdf:
         if page_index < 0 or page_index >= len(pdf):
             raise UnsupportedDocumentError(f"Página fuera de rango: {page_index + 1}")
         page = pdf[page_index]
@@ -134,11 +150,7 @@ def render_pdf_crop(
             top,
         )
         scale = dpi / 72.0
-        bitmap = page.render(scale=scale, crop=crop)
-        rendered: Image.Image = bitmap.to_pil().convert("RGB")
-        return rendered
-    finally:
-        pdf.close()
+        return _to_rgb(page.render(scale=scale, crop=crop))
 
 
 def crop_image_region(
