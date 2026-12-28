@@ -37,3 +37,7 @@ class TectonicNotAvailableError(VerificationError):
 
 class ProcessingCancelledError(LaTeXScannerError):
     """A long-running operation was cancelled and its checkpoint preserved."""
+
+
+class BenchmarkError(LaTeXScannerError):
+    """The benchmark fixtures are missing, malformed or do not match the manifest."""

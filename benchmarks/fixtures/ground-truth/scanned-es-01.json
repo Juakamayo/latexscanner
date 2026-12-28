@@ -1,0 +1,35 @@
+{
+  "fixture_id": "scanned-es-01",
+  "schema_version": "1.0",
+  "pages": [
+    {
+      "page": 1,
+      "blocks": [
+        {
+          "type": "title",
+          "text": "Acta de la reunión"
+        },
+        {
+          "type": "paragraph",
+          "text": "La comisión se reunió por la mañana para revisar el plan de otoño. Asistieron nueve personas y se aprobó el calendario sin cambios."
+        },
+        {
+          "type": "section",
+          "text": "Temas tratados"
+        },
+        {
+          "type": "list_item",
+          "text": "- Limpieza del jardín común"
+        },
+        {
+          "type": "list_item",
+          "text": "- Compra de sillas para el salón"
+        },
+        {
+          "type": "paragraph",
+          "text": "La próxima sesión será el 14 de marzo a las 18:30."
+        }
+      ]
+    }
+  ]
+}

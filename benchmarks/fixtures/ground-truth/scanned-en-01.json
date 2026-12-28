@@ -1,0 +1,31 @@
+{
+  "fixture_id": "scanned-en-01",
+  "schema_version": "1.0",
+  "pages": [
+    {
+      "page": 1,
+      "blocks": [
+        {
+          "type": "title",
+          "text": "Workshop notes"
+        },
+        {
+          "type": "paragraph",
+          "text": "The group tested three wooden frames and recorded the load that each one could hold. The second frame gave the best result with a load of 145 kg."
+        },
+        {
+          "type": "section",
+          "text": "Materials"
+        },
+        {
+          "type": "list_item",
+          "text": "- Pine boards and steel screws"
+        },
+        {
+          "type": "list_item",
+          "text": "- Water based varnish"
+        }
+      ]
+    }
+  ]
+}

@@ -138,7 +138,13 @@ Cada hito tiene un criterio de aceptación verificable.
 
 - Router por confianza: VLM solo en bloques dudosos.
 - Granite-Docling 258M (GGUF int8) para CPU; PaddleOCR-VL/dots.ocr para GPU.
-- Benchmark reproducible (CER, TEDS, % compila, s/página).
+- Benchmark reproducible (CER, TEDS, % compila, s/página):
+  - [x] Fixtures sintéticos versionados en `benchmarks/fixtures/` (CC0-1.0, español
+    e inglés; digital, escaneado, tabla, fórmula y mixto), con ground truth,
+    manifiesto SHA-256 y generador determinista.
+  - [x] Métricas versionadas en `latexscanner.benchmark`: `cer_v1`,
+    `teds_struct_v1`, `compile_offline_v1` y `spp_v1`.
+  - [ ] Comando `latexscanner benchmark`, reporte JSON y tabla por tier.
 
 ### M6 — Distribución
 

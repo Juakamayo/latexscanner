@@ -1,0 +1,52 @@
+{
+  "fixture_id": "digital-es-01",
+  "schema_version": "1.0",
+  "pages": [
+    {
+      "page": 1,
+      "blocks": [
+        {
+          "type": "title",
+          "text": "Memoria anual de actividades"
+        },
+        {
+          "type": "paragraph",
+          "text": "La cooperativa reunió a sus socios en otoño para revisar el año. Durante la sesión se presentó la evolución de cada taller y se acordó ampliar el horario de atención al público."
+        },
+        {
+          "type": "section",
+          "text": "Acuerdos principales"
+        },
+        {
+          "type": "list_item",
+          "text": "- Renovar la señalización del edificio"
+        },
+        {
+          "type": "list_item",
+          "text": "- Añadir un turno de tarde en la biblioteca"
+        },
+        {
+          "type": "list_item",
+          "text": "- Publicar un boletín trimestral"
+        }
+      ]
+    },
+    {
+      "page": 2,
+      "blocks": [
+        {
+          "type": "section",
+          "text": "Presupuesto"
+        },
+        {
+          "type": "paragraph",
+          "text": "El gasto creció un 12 % respecto al periodo anterior, sobre todo por la reparación de la cubierta y la compra de equipos."
+        },
+        {
+          "type": "paragraph",
+          "text": "Referencia interna: expediente #A_27 & anexo {B}."
+        }
+      ]
+    }
+  ]
+}

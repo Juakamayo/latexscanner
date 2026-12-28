@@ -1,0 +1,44 @@
+{
+  "fixture_id": "digital-en-01",
+  "schema_version": "1.0",
+  "pages": [
+    {
+      "page": 1,
+      "blocks": [
+        {
+          "type": "title",
+          "text": "Harbour maintenance report"
+        },
+        {
+          "type": "paragraph",
+          "text": "This report describes the inspection of the northern pier and the repairs that were completed before the winter season. All the names and figures in this document are invented."
+        },
+        {
+          "type": "section",
+          "text": "Findings"
+        },
+        {
+          "type": "list_item",
+          "text": "- Two mooring rings were replaced"
+        },
+        {
+          "type": "list_item",
+          "text": "- The access ramp needs a new handrail"
+        }
+      ]
+    },
+    {
+      "page": 2,
+      "blocks": [
+        {
+          "type": "section",
+          "text": "Next steps"
+        },
+        {
+          "type": "paragraph",
+          "text": "The team will repeat the inspection in spring and compare the results with the measurements that are listed in this report."
+        }
+      ]
+    }
+  ]
+}
