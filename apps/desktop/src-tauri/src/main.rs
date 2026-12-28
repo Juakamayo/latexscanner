@@ -90,7 +90,7 @@ fn sidecar_binary() -> Option<PathBuf> {
         .find(|candidate| candidate.is_file())
 }
 
-fn build_command(port: u16, token: &str) -> Result<Command, String> {
+fn build_command(port: u16) -> Result<Command, String> {
     if let Ok(explicit) = env::var("LATEXSCANNER_BACKEND_BIN") {
         let path = PathBuf::from(explicit);
         if !path.is_file() {
@@ -100,21 +100,13 @@ fn build_command(port: u16, token: &str) -> Result<Command, String> {
             ));
         }
         let mut command = Command::new(path);
-        command
-            .arg("--port")
-            .arg(port.to_string())
-            .arg("--token")
-            .arg(token);
+        command.arg("--port").arg(port.to_string());
         return Ok(command);
     }
 
     if let Some(sidecar) = sidecar_binary() {
         let mut command = Command::new(sidecar);
-        command
-            .arg("--port")
-            .arg(port.to_string())
-            .arg("--token")
-            .arg(token);
+        command.arg("--port").arg(port.to_string());
         return Ok(command);
     }
 
@@ -124,9 +116,7 @@ fn build_command(port: u16, token: &str) -> Result<Command, String> {
             .arg("-m")
             .arg("latexscanner.api.server")
             .arg("--port")
-            .arg(port.to_string())
-            .arg("--token")
-            .arg(token);
+            .arg(port.to_string());
         if let Some(root) = find_project_root() {
             command.current_dir(root);
         }
@@ -141,9 +131,7 @@ fn build_command(port: u16, token: &str) -> Result<Command, String> {
                 .arg("-m")
                 .arg("latexscanner.api.server")
                 .arg("--port")
-                .arg(port.to_string())
-                .arg("--token")
-                .arg(token);
+                .arg(port.to_string());
             return Ok(command);
         }
         let mut command = Command::new("uv");
@@ -157,9 +145,7 @@ fn build_command(port: u16, token: &str) -> Result<Command, String> {
             .arg("-m")
             .arg("latexscanner.api.server")
             .arg("--port")
-            .arg(port.to_string())
-            .arg("--token")
-            .arg(token);
+            .arg(port.to_string());
         return Ok(command);
     }
 
@@ -171,11 +157,15 @@ fn build_command(port: u16, token: &str) -> Result<Command, String> {
 }
 
 fn spawn_backend(port: u16, token: &str) -> Result<Child, String> {
-    let mut command = build_command(port, token)?;
+    let mut command = build_command(port)?;
+    // El token va por el entorno: los argumentos son visibles para otros usuarios.
+    // El backend termina al cerrarse su stdin, así que no queda huérfano aunque
+    // esta ventana muera sin llegar a RunEvent::Exit.
     command
         .env("LATEXSCANNER_API_TOKEN", token)
+        .env("LATEXSCANNER_EXIT_WITH_PARENT", "1")
         .env("LATEXSCANNER_PORT", port.to_string())
-        .stdin(Stdio::null())
+        .stdin(Stdio::piped())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
     #[cfg(windows)]
