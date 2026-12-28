@@ -46,6 +46,7 @@ class EmitResult:
 
 _SKIPPED = {BlockType.HEADER, BlockType.FOOTER, BlockType.PAGE_NUMBER}
 _SPECIAL_TYPES = {BlockType.TABLE, BlockType.FIGURE}
+_NUMBERED_HEADING = re.compile(r"^\d+(\.\d+)*\.?\s+\S")
 _MARKDOWN_RULE = re.compile(r"^[\s|:\-]+$")
 
 
@@ -55,7 +56,9 @@ def _section_command(level: int | None) -> str:
 
 def _emit_heading(block: Block) -> str:
     command = _section_command(block.level)
-    return f"\\{command}{{{escape(block.text)}}}"
+    # A heading that already carries its number must not be numbered again.
+    star = "*" if _NUMBERED_HEADING.match(block.text.strip()) else ""
+    return f"\\{command}{star}{{{escape(block.text)}}}"
 
 
 def _emit_list(items: list[Block]) -> str:
@@ -194,6 +197,11 @@ def _clean_latex(value: Any) -> str:
     return cleaned
 
 
+def _equation_number(block: Block) -> str:
+    number = block.data.get("number")
+    return escape(number) if isinstance(number, str) else ""
+
+
 def _emit_formula(block: Block, mode: OutputMode) -> str | None:
     raw = _clean_latex(block.data.get("latex"))
     text = block.text.strip()
@@ -203,6 +211,9 @@ def _emit_formula(block: Block, mode: OutputMode) -> str | None:
         body = rf"\text{{{escape(text)}}}"
     else:
         return None
+    number = _equation_number(block)
+    if number and r"\tag" not in body:
+        body += rf" \tag{{{number}}}"
     environment = "equation" if mode is OutputMode.HYBRID else "equation*"
     return f"\\begin{{{environment}}}\n{body}\n\\end{{{environment}}}"
 
@@ -442,10 +453,12 @@ def _estimate_font_size(block: Block) -> float:
 
 def _faithful_formula(block: Block) -> str | None:
     raw = _clean_latex(block.data.get("latex"))
+    number = _equation_number(block)
+    suffix = rf"\qquad ({number})" if number else ""
     if raw:
-        return rf"$\displaystyle {raw}$"
+        return rf"$\displaystyle {raw}${suffix}"
     if block.text.strip():
-        return rf"$\text{{{escape(block.text)}}}$"
+        return rf"$\text{{{escape(block.text)}}}${suffix}"
     return None
 
 

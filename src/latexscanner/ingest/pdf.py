@@ -6,7 +6,7 @@ Scanned PDFs (no text layer) are rejected here and routed to OCR/Docling.
 from __future__ import annotations
 
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
 from statistics import mode
@@ -16,6 +16,7 @@ import pdfplumber
 
 from latexscanner.errors import ProcessingCancelledError, UnsupportedDocumentError
 from latexscanner.ingest.classify import detect_doc_type, detect_language, is_digital
+from latexscanner.ingest.math_text import WORD_GAP, Glyph, formula_latex, join_glyphs
 from latexscanner.ir.reading_order import layout_order
 from latexscanner.ir.schema import (
     BBox,
@@ -34,19 +35,9 @@ _CAPTION_RE = re.compile(
     r"^(figura|figure|fig\.|tabla|table|cuadro|gr[aá]fico|chart)\s+[0-9]+[a-z]?\b",
     re.IGNORECASE,
 )
+_EQUATION_NUMBER_RE = re.compile(r"^\((\d+(?:\.\d+)*[a-z]?)\)$")
 _MATH_FONT_MARKERS = ("cmmi", "cmsy", "cmex", "msbm", "symbol", "mtmi", "mtsy", "stix", "math")
 _MATH_SYMBOLS = "=+-*/^_()∑∫√≤≥≠≈∞"
-
-
-@dataclass
-class _Char:
-    text: str
-    x0: float
-    x1: float
-    top: float
-    bottom: float
-    size: float
-    fontname: str
 
 
 @dataclass
@@ -60,20 +51,23 @@ class _Line:
     fontname: str
     bold: bool
     italic: bool
+    glyphs: list[Glyph] = field(default_factory=list)
+    #: Printed number of a display equation, e.g. ``2.1``.
+    equation_number: str | None = None
 
     @property
     def bbox(self) -> BBox:
         return BBox(x0=self.x0, y0=self.top, x1=self.x1, y1=self.bottom)
 
 
-def _to_chars(raw: list[dict[str, Any]]) -> list[_Char]:
-    chars: list[_Char] = []
+def _to_chars(raw: list[dict[str, Any]]) -> list[Glyph]:
+    chars: list[Glyph] = []
     for item in raw:
         text = item.get("text") or ""
         if not text:
             continue
         chars.append(
-            _Char(
+            Glyph(
                 text=text,
                 x0=float(item["x0"]),
                 x1=float(item["x1"]),
@@ -86,8 +80,8 @@ def _to_chars(raw: list[dict[str, Any]]) -> list[_Char]:
     return chars
 
 
-def _line_from_chars(chars: list[_Char]) -> _Line:
-    text = "".join(char.text for char in chars)
+def _line_from_chars(chars: list[Glyph]) -> _Line:
+    text = join_glyphs(chars)
     fontname = mode(char.fontname for char in chars)
     size = mode(round(char.size, 1) for char in chars)
     lowered = fontname.lower()
@@ -101,21 +95,23 @@ def _line_from_chars(chars: list[_Char]) -> _Line:
         fontname=fontname,
         bold="bold" in lowered or "black" in lowered,
         italic="italic" in lowered or "oblique" in lowered,
+        glyphs=chars,
     )
 
 
-def _group_lines(chars: list[_Char]) -> list[_Line]:
+def _group_lines(chars: list[Glyph]) -> list[_Line]:
     """Group characters into line fragments, splitting at wide vertical gutters."""
 
     if not chars:
         return []
 
     chars.sort(key=lambda char: (round(char.top, 1), char.x0))
-    rows: list[list[_Char]] = []
+    rows: list[list[Glyph]] = []
 
     for char in chars:
         for row in rows:
-            reference = row[0]
+            # The largest glyph marks the line; scripts sit above or below it.
+            reference = max(row, key=lambda item: item.size)
             tolerance = max(reference.size, char.size) * 0.45
             if abs(reference.top - char.top) <= tolerance:
                 row.append(char)
@@ -126,7 +122,7 @@ def _group_lines(chars: list[_Char]) -> list[_Line]:
     lines: list[_Line] = []
     for row in rows:
         row.sort(key=lambda char: char.x0)
-        fragment: list[_Char] = [row[0]]
+        fragment: list[Glyph] = [row[0]]
         for previous, char in pairwise(row):
             limit = max(12.0, max(previous.size, char.size) * 1.5)
             if char.x0 - previous.x1 > limit:
@@ -159,6 +155,32 @@ def _looks_like_formula(line: _Line, page_width: float) -> bool:
         return False
     center = (line.x0 + line.x1) / 2.0
     return abs(center - page_width / 2.0) <= page_width * 0.18
+
+
+def _attach_equation_numbers(lines: list[_Line], page_width: float) -> list[_Line]:
+    """Move numbers such as ``(2.1)`` from the margin into their equation."""
+
+    kept: list[_Line] = []
+    for line in lines:
+        match = _EQUATION_NUMBER_RE.match(line.text.strip())
+        equation = None
+        if match and line.x0 > page_width / 2:
+            middle = (line.top + line.bottom) / 2
+            equation = next(
+                (
+                    other
+                    for other in lines
+                    if other.x1 < line.x0
+                    and other.top <= middle <= other.bottom
+                    and _looks_like_formula(other, page_width)
+                ),
+                None,
+            )
+        if match and equation is not None:
+            equation.equation_number = match.group(1)
+        else:
+            kept.append(line)
+    return kept
 
 
 def _is_caption(text: str, line: _Line, special_boxes: list[BBox]) -> bool:
@@ -296,7 +318,7 @@ def _extract_tables(
         tables = []
     for table in tables:
         try:
-            raw_rows = table.extract()
+            raw_rows = table.extract(x_tolerance_ratio=WORD_GAP)
             raw_bbox = table.bbox
         except Exception:
             continue
@@ -359,7 +381,7 @@ def _extract_figures(page: Any, page_index: int, width: float, height: float) ->
     return blocks
 
 
-def _inside_table(char: _Char, table_bboxes: list[tuple[float, float, float, float]]) -> bool:
+def _inside_table(char: Glyph, table_bboxes: list[tuple[float, float, float, float]]) -> bool:
     cx = (char.x0 + char.x1) / 2.0
     cy = (char.top + char.bottom) / 2.0
     return any(
@@ -375,7 +397,7 @@ def _extract_page(page: Any, index: int) -> tuple[Page, int]:
     tables, table_bboxes = _extract_tables(page, width, height)
     figures = _extract_figures(page, index, width, height)
     remaining = [char for char in _to_chars(raw_chars) if not _inside_table(char, table_bboxes)]
-    lines = _group_lines(remaining)
+    lines = _attach_equation_numbers(_group_lines(remaining), width)
 
     items: list[_Line | Block] = [*lines, *tables, *figures]
     ordered = layout_order(items, lambda item: item.bbox)
@@ -420,6 +442,13 @@ def _extract_page(page: Any, index: int) -> tuple[Page, int]:
             page_width=width,
             special_boxes=special_boxes,
         )
+        data: dict[str, Any] = {}
+        if block_type is BlockType.FORMULA:
+            latex = formula_latex(item.glyphs)
+            if latex:
+                data["latex"] = latex
+            if item.equation_number:
+                data["number"] = item.equation_number
         sequence += 1
         blocks.append(
             Block(
@@ -437,6 +466,7 @@ def _extract_page(page: Any, index: int) -> tuple[Page, int]:
                 ),
                 reading_order=sequence - 1,
                 source=BlockSource.DIGITAL,
+                data=data,
             )
         )
 
