@@ -17,11 +17,14 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-FIXTURES = Path(__file__).resolve().parents[1] / "benchmarks" / "fixtures" / "files"
+ROOT = Path(__file__).resolve().parents[1]
+FIXTURES = ROOT / "benchmarks" / "fixtures" / "files"
 #: Document -> text expected in the generated LaTeX.
 CASES = {
-    "digital-en-01.pdf": r"\section",
-    "scanned-es-01.pdf": "Temas tratados",
+    FIXTURES / "digital-en-01.pdf": r"\section",
+    FIXTURES / "scanned-es-01.pdf": "Temas tratados",
+    # Tables and handwriting: needs OpenCV and more TeX packages.
+    ROOT / "tests" / "data" / "scanned-form.pdf": r"\manuscrito{",
 }
 TOKEN = uuid.uuid4().hex
 
@@ -63,8 +66,9 @@ def wait_ready(base: str, process: subprocess.Popen[bytes]) -> None:
             time.sleep(0.2)
 
 
-def convert(base: str, name: str, expected: str) -> None:
-    job = upload(base, FIXTURES / name)
+def convert(base: str, path: Path, expected: str) -> None:
+    name = path.name
+    job = upload(base, path)
     url = f"{base}/api/jobs/{job['id']}"
     deadline = time.monotonic() + 180
     while job["status"] in {"queued", "running"}:
@@ -102,8 +106,8 @@ def main() -> None:
         try:
             wait_ready(base, process)
             print(f"Arranque: {time.monotonic() - started:.1f} s")
-            for name, expected in CASES.items():
-                convert(base, name, expected)
+            for path, expected in CASES.items():
+                convert(base, path, expected)
             assert process.stdin is not None
             process.stdin.close()
             process.wait(timeout=15)
