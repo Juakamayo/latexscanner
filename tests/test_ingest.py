@@ -3,6 +3,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from reportlab.pdfgen import canvas
 
 from latexscanner.ingest import extract
 from latexscanner.ingest.pdf import UnsupportedDocumentError
@@ -174,3 +175,22 @@ def test_two_column_reading_order(two_column_pdf: Path) -> None:
     assert all("primera columna" not in text or "segunda columna" not in text for text in texts)
     order = [block.reading_order for block in blocks]
     assert order == sorted(order)
+
+
+def test_display_formula_larger_than_body_is_not_a_heading(tmp_path: Path) -> None:
+    path = tmp_path / "formula.pdf"
+    pdf = canvas.Canvas(str(path), pagesize=(595, 842))
+    pdf.setFont("Helvetica", 11)
+    pdf.drawString(72, 700, "Un cuerpo en reposo tiene una energia que depende de su masa.")
+    pdf.setFont("Helvetica", 13)
+    pdf.drawCentredString(297.5, 660, "E = m c c")
+    pdf.setFont("Helvetica-Bold", 13)
+    pdf.drawCentredString(297.5, 620, "Caso n = 2")
+    pdf.save()
+
+    blocks = extract(path).pages[0].blocks
+    assert [block.type for block in blocks] == [
+        BlockType.PARAGRAPH,
+        BlockType.FORMULA,
+        BlockType.SECTION,
+    ]
