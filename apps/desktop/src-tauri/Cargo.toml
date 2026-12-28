@@ -1,6 +1,6 @@
 [package]
 name = "latexscanner-desktop"
-version = "0.2.0"
+version = "0.3.0"
 description = "LaTeXScanner desktop shell (Tauri 2 + React + local FastAPI)"
 authors = ["Juakamayo"]
 edition = "2021"

@@ -1,6 +1,6 @@
 [project]
 name = "latexscanner"
-version = "0.2.0"
+version = "0.3.0"
 description = "Offline, privacy-first document to LaTeX scanner (PDF/images -> .tex)."
 readme = "README.md"
 requires-python = ">=3.12,<3.14"
