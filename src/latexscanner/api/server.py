@@ -4,11 +4,39 @@ from __future__ import annotations
 
 import argparse
 import os
+import threading
 from pathlib import Path
 
 from latexscanner.config import JOBS_DIR_ENV
 
+#: Set by the desktop shell, which keeps the other end of our stdin open.
+EXIT_WITH_PARENT_ENV = "LATEXSCANNER_EXIT_WITH_PARENT"
+
 _LOOPBACK_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+
+def _exit_with_parent() -> None:
+    """End this process when the desktop shell goes away, however it ends.
+
+    The operating system closes the pipe even if the shell crashes or is killed.
+    Jobs in progress are reported as interrupted on the next start.
+    """
+
+    pipe = os.dup(0)
+    # Children such as Tectonic must not inherit the watched pipe.
+    null = os.open(os.devnull, os.O_RDONLY)
+    os.dup2(null, 0)
+    os.close(null)
+
+    def watch() -> None:
+        try:
+            while os.read(pipe, 1024):
+                pass
+        except OSError:
+            pass
+        os._exit(0)
+
+    threading.Thread(target=watch, name="parent-watch", daemon=True).start()
 
 
 def run_server(
@@ -57,6 +85,8 @@ def main(argv: list[str] | None = None) -> None:
     )
     parser.add_argument("--token", default=None, help="Token local opcional.")
     args = parser.parse_args(argv)
+    if os.environ.get(EXIT_WITH_PARENT_ENV) == "1":
+        _exit_with_parent()
     run_server(port=args.port, token=args.token, jobs_root=args.jobs_dir)
 
 
