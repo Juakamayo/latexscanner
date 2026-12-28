@@ -52,6 +52,26 @@ def _get_engine() -> Any:
     return _ENGINE
 
 
+#: Mean advance of running text, in em. Capitals are about a quarter wider.
+_MEAN_ADVANCE = 0.5
+_CAPITALS_FACTOR = 1.25
+#: Below this length the mean advance is too noisy to compare sizes.
+_MIN_SIZED_CHARS = 4
+_HEADING_RATIO = 1.2
+
+
+def _estimate_size(text: str, width: float) -> float:
+    """Font size from the mean character width.
+
+    Detector boxes are padded and depend on ascenders and descenders, so their
+    height barely separates a heading from body text. Width per character does,
+    and it also grows with bold type.
+    """
+
+    size = width / max(len(text), 1) / _MEAN_ADVANCE
+    return size / _CAPITALS_FACTOR if text.isupper() else size
+
+
 @dataclass
 class _Line:
     text: str
@@ -68,6 +88,10 @@ class _Line:
     @property
     def width(self) -> float:
         return max(self.x1 - self.x0, 1.0)
+
+    @property
+    def size(self) -> float:
+        return _estimate_size(self.text, self.width)
 
 
 @dataclass
@@ -86,6 +110,12 @@ class _Group:
 
         heights = sorted(line.height for line in self.lines)
         return heights[len(heights) // 2]
+
+    @property
+    def size(self) -> float:
+        """Estimated font size: that of the longest line, the least noisy one."""
+
+        return max(self.lines, key=lambda line: len(line.text)).size
 
     @property
     def width(self) -> float:
@@ -127,7 +157,10 @@ def _can_merge(group: _Group, line: _Line) -> bool:
 
     if starts_block(line.text):
         return False
-    if abs(line.height - group.height) / group.height > 0.30:
+    if (
+        min(len(line.text), len(group.text)) >= _MIN_SIZED_CHARS
+        and max(line.size, group.size) > min(line.size, group.size) * 1.3
+    ):
         return False
     gap = line.y0 - group.y1
     if gap < -0.5 * group.height or gap > 0.75 * group.height:
@@ -172,31 +205,34 @@ def group_lines(lines: list[_Line]) -> list[_Group]:
     return groups
 
 
-def _body_height(groups: list[_Group]) -> float:
-    """Character-weighted mean line height of the page (robust 'body text' size)."""
+def _body_size(groups: list[_Group]) -> float:
+    """Character-weighted median font size of the page (the 'body text' size)."""
 
-    total = 0.0
-    chars = 0
-    for group in groups:
-        weight = len(group.text)
-        total += group.height * weight
-        chars += weight
-    return total / chars if chars else 12.0
+    weighted = sorted((group.size, len(group.text)) for group in groups)
+    half = sum(weight for _, weight in weighted) / 2
+    seen = 0
+    for size, weight in weighted:
+        seen += weight
+        if seen >= half:
+            return size
+    return 12.0
 
 
-def _heading_sizes(
-    groups: list[_Group], body: float, page_index: int, title_index: int | None
-) -> list[float]:
+def _is_heading_like(group: _Group, body: float) -> bool:
+    return (
+        _MIN_SIZED_CHARS <= len(group.text) <= 120
+        and group.size >= body * _HEADING_RATIO
+        and not starts_block(group.text)
+    )
+
+
+def _heading_sizes(groups: list[_Group], body: float, title_index: int | None) -> list[float]:
     sizes: list[float] = []
-    for index, group in sorted(enumerate(groups), key=lambda pair: pair[1].height, reverse=True):
-        if index == title_index or len(group.text) > 120:
+    for index, group in sorted(enumerate(groups), key=lambda pair: pair[1].size, reverse=True):
+        if index == title_index or not _is_heading_like(group, body):
             continue
-        if page_index == 0 and group.height >= body * 1.6:
-            continue  # outsized display text on the cover, not a section
-        if group.height < body * 1.15:
-            continue
-        if all(abs(group.height - size) / size > 0.10 for size in sizes):
-            sizes.append(group.height)
+        if all(abs(group.size - size) / size > 0.10 for size in sizes):
+            sizes.append(group.size)
     return sizes
 
 
@@ -205,23 +241,20 @@ def _find_title(groups: list[_Group], body: float, page_index: int) -> int | Non
 
     if page_index != 0:
         return None
-    for index, group in enumerate(groups):
-        if len(group.text) <= 120 and group.height >= body * 1.10:
-            return index
-    return None
+    return next((i for i, group in enumerate(groups) if _is_heading_like(group, body)), None)
 
 
 def _build_blocks(groups: list[_Group], page_index: int, page_height: float) -> list[Block]:
-    body = _body_height(groups)
+    body = _body_size(groups)
     title_index = _find_title(groups, body, page_index)
-    heading_sizes = _heading_sizes(groups, body, page_index, title_index)
+    heading_sizes = _heading_sizes(groups, body, title_index)
     blocks: list[Block] = []
 
     for order, group in enumerate(groups):
         text = group.text.strip()
         if not text:
             continue
-        size = group.height
+        size = group.size
         block_type = BlockType.PARAGRAPH
         level: int | None = None
 
@@ -234,7 +267,7 @@ def _build_blocks(groups: list[_Group], page_index: int, page_height: float) -> 
         elif order == title_index:
             block_type = BlockType.TITLE
             level = 1
-        elif size >= body * 1.15 and len(text) <= 120:
+        elif _is_heading_like(group, body):
             for index, heading_size in enumerate(heading_sizes):
                 if abs(size - heading_size) / heading_size <= 0.10:
                     block_type = BlockType.SECTION
