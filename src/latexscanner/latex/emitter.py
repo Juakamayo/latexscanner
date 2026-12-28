@@ -61,11 +61,34 @@ def _emit_heading(block: Block) -> str:
     return f"\\{command}{star}{{{escape(block.text)}}}"
 
 
+def _emit_text(block: Block, *, bullet: bool = False) -> str:
+    """Escaped text of a block, with its inline formulas when they are known."""
+
+    text = strip_bullet(block.text)[0] if bullet else block.text
+    spans = block.data.get("spans")
+    if not isinstance(spans, list):
+        return escape(text)
+    commands = {"superscript": "textsuperscript", "subscript": "textsubscript"}
+    out: list[str] = []
+    for index, (kind, value) in enumerate(spans):
+        if kind == "math":
+            out.append(f"${value}$")
+        elif kind in commands:
+            out.append(rf"\{commands[kind]}{{{escape(value)}}}")
+        else:
+            if bullet and index == 0:
+                value = strip_bullet(value)[0]
+            left = " " if value[:1].isspace() else ""
+            right = " " if value.strip() and value[-1:].isspace() else ""
+            out.append(f"{left}{escape(value)}{right}")
+    return " ".join("".join(out).split())
+
+
 def _emit_list(items: list[Block]) -> str:
     cleaned = [strip_bullet(item.text) for item in items]
     ordered = bool(cleaned) and cleaned[0][1]
     environment = "enumerate" if ordered else "itemize"
-    body = "\n".join(f"  \\item {escape(text)}" for text, _ in cleaned)
+    body = "\n".join(f"  \\item {_emit_text(item, bullet=True)}" for item in items)
     return f"\\begin{{{environment}}}\n{body}\n\\end{{{environment}}}"
 
 
@@ -440,7 +463,7 @@ def _emit_structured(
                 if block.type is BlockType.CAPTION:
                     body.append(rf"\textit{{{escape(block.text)}}}")
                 else:
-                    body.append(escape(block.text))
+                    body.append(_emit_text(block))
 
     flush_list()
     preamble = build_preamble(
@@ -528,7 +551,7 @@ def _emit_faithful(
                 elif block.type is BlockType.CAPTION:
                     content = rf"\textit{{{escaped}}}"
                 else:
-                    content = escaped
+                    content = _emit_text(block)
             if not content:
                 continue
 

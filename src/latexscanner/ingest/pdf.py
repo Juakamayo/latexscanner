@@ -16,13 +16,17 @@ import pdfplumber
 
 from latexscanner.errors import ProcessingCancelledError, UnsupportedDocumentError
 from latexscanner.ingest.classify import detect_doc_type, detect_language, is_digital
+from latexscanner.ingest.furniture import mark_page_furniture
 from latexscanner.ingest.math_text import (
     WORD_GAP,
     Glyph,
     Rule,
+    Span,
     decode_symbol,
     formula_latex,
+    inline_spans,
     join_glyphs,
+    merge_negations,
 )
 from latexscanner.ir.reading_order import layout_order
 from latexscanner.ir.schema import (
@@ -69,6 +73,8 @@ class _Line:
     latex: str | None = None
     #: Row of a formula that was not understood as a whole.
     partial_formula: bool = False
+    #: Text and inline formulas of a paragraph.
+    spans: list[Span] = field(default_factory=list)
 
     @property
     def bbox(self) -> BBox:
@@ -98,7 +104,7 @@ def _to_chars(raw: list[dict[str, Any]]) -> list[Glyph]:
                 baseline=baseline,
             )
         )
-    return chars
+    return merge_negations(chars)
 
 
 def _line_from_chars(chars: list[Glyph]) -> _Line:
@@ -312,6 +318,34 @@ def _join_display_math(lines: list[_Line], rules: list[Rule]) -> list[_Line]:
     return sorted(lines, key=lambda line: (line.top, line.x0))
 
 
+def _absorb_inline_rows(lines: list[_Line]) -> list[_Line]:
+    """Return to their paragraph the limits and fraction parts set beside its line."""
+
+    prose = [line for line in lines if _is_prose(line)]
+    kept: list[_Line] = []
+    for line in lines:
+        symbols = all(glyph.is_extension for glyph in line.glyphs)
+        middle = (line.top + line.bottom) / 2
+        if symbols:
+            middle = line.glyphs[0].middle
+        hosts = [
+            host
+            for host in prose
+            if host is not line
+            and (symbols or all(glyph.size < host.size * 0.85 for glyph in line.glyphs))
+            and host.top - 0.2 * host.size <= middle <= host.bottom + 0.35 * host.size
+            and host.x0 <= line.x0
+            and line.x1 <= host.x1 + host.size
+        ]
+        if not hosts:
+            kept.append(line)
+            continue
+        host = min(hosts, key=lambda item: abs((item.top + item.bottom) / 2 - middle))
+        host.glyphs = sorted([*host.glyphs, *line.glyphs], key=lambda glyph: glyph.x0)
+        host.text = join_glyphs(host.glyphs)
+    return kept
+
+
 def _attach_equation_numbers(lines: list[_Line], page_width: float) -> list[_Line]:
     """Move numbers such as ``(2.1)`` from the margin into their equation."""
 
@@ -384,6 +418,7 @@ def _try_merge(previous: _Line, line: _Line, page_width: float) -> _Line | None:
         fontname=previous.fontname,
         bold=previous.bold,
         italic=previous.italic,
+        spans=[*previous.spans, ("text", joiner), *line.spans],
     )
 
 
@@ -552,8 +587,12 @@ def _extract_page(page: Any, index: int) -> tuple[Page, int]:
     tables, table_bboxes = _extract_tables(page, width, height)
     figures = _extract_figures(page, index, width, height)
     remaining = [char for char in _to_chars(raw_chars) if not _inside_table(char, table_bboxes)]
-    rows = _join_display_math(_group_lines(remaining), _horizontal_rules(page, table_bboxes))
+    rules = _horizontal_rules(page, table_bboxes)
+    rows = _absorb_inline_rows(_join_display_math(_group_lines(remaining), rules))
     lines = _attach_equation_numbers(rows, width)
+    for line in lines:
+        near = [r for r in rules if line.top - 2 <= r.y <= line.bottom + 2]
+        line.spans = inline_spans(line.glyphs, line.size, near)
 
     items: list[_Line | Block] = [*lines, *tables, *figures]
     ordered = layout_order(items, lambda item: item.bbox)
@@ -607,6 +646,10 @@ def _extract_page(page: Any, index: int) -> tuple[Page, int]:
                 data["latex"] = latex
             if item.equation_number:
                 data["number"] = item.equation_number
+        elif block_type in {BlockType.PARAGRAPH, BlockType.LIST_ITEM} and any(
+            kind != "text" for kind, _ in item.spans
+        ):
+            data["spans"] = [list(span) for span in item.spans]
         sequence += 1
         blocks.append(
             Block(
@@ -730,6 +773,7 @@ def extract(path: Path, *, context: RunContext | None = None) -> Document:
                 context.state["chars_per_page"] = list(chars_per_page)
                 context.page_done(parsed)
 
+    mark_page_furniture(pages)
     document = Document(
         pages=pages,
         source_path=str(path),
