@@ -176,6 +176,40 @@ def test_create_from_path_and_resume_validation(sample_pdf: Path, tmp_path: Path
         assert client.post("/api/jobs/does-not-exist/resume").status_code == 404
 
 
+def test_delete_job_erases_document_and_results(sample_pdf: Path, tmp_path: Path) -> None:
+    root = tmp_path / "jobs"
+    with TestClient(create_app(jobs_root=root)) as client:
+        kept = str(_upload(client, sample_pdf)["id"])
+        job_id = str(_upload(client, sample_pdf)["id"])
+        _wait(client, kept)
+        _wait(client, job_id)
+        client.app.state.jobs.wait(job_id, timeout=5)  # type: ignore[attr-defined]
+
+        assert client.delete(f"/api/jobs/{job_id}").status_code == 204
+        assert [path.name for path in root.iterdir()] == [kept]
+        assert [job["id"] for job in client.get("/api/jobs").json()] == [kept]
+        assert client.get(f"/api/jobs/{job_id}").status_code == 404
+        assert client.delete(f"/api/jobs/{job_id}").status_code == 404
+
+
+def test_delete_rejects_running_jobs(sample_pdf: Path, tmp_path: Path) -> None:
+    release = threading.Event()
+
+    def slow_extract(*args: Any, **kwargs: Any) -> Document:
+        release.wait(10)
+        return Document(pages=[Page(index=0, width=595, height=842)])
+
+    manager = JobManager(tmp_path / "jobs", extract_fn=slow_extract)
+    job = manager.create_job(sample_pdf, "a.pdf", JobOptions(verify=False))
+    try:
+        with pytest.raises(JobStateError):
+            manager.delete_job(job.id)
+        assert manager.input_path(job.id).is_file()
+    finally:
+        release.set()
+        manager.wait(job.id, timeout=10)
+
+
 def test_token_and_cors(tmp_path: Path) -> None:
     with TestClient(create_app(jobs_root=tmp_path / "jobs", api_token="secreto-local")) as client:
         assert client.get("/api/health").status_code == 401

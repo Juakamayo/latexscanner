@@ -3,6 +3,13 @@ import type { ChangeEvent, DragEvent, FormEvent } from "react";
 import type { CapabilitiesInfo, EngineName, JobOptions, OutputMode } from "../types";
 import { ENGINE_LABELS, MODE_LABELS, formatBytes } from "../format";
 
+const DPI_CHOICES = [
+  { value: 150, label: "Rápida (150 ppp)" },
+  { value: 200, label: "Normal (200 ppp)" },
+  { value: 300, label: "Alta (300 ppp)" },
+  { value: 400, label: "Muy alta (400 ppp), más lenta" },
+];
+
 const SUPPORTED_EXTENSIONS = [
   ".pdf",
   ".png",
@@ -115,8 +122,7 @@ export function UploadPanel({
       setLocalError("Selecciona o arrastra un documento primero.");
       return;
     }
-    const safeDpi = Math.min(600, Math.max(72, Math.round(dpi || 200)));
-    onCreate(file, { mode, engine, dpi: safeDpi, verify });
+    onCreate(file, { mode, engine, dpi, verify: verify && tectonicReady });
   }
 
   const shownError = localError ?? uploadError;
@@ -205,47 +211,56 @@ export function UploadPanel({
             </select>
           </label>
 
-          <label className="field">
-            <span>Motor de extracción</span>
-            <select
-              value={engine}
-              onChange={(event) => setEngine(event.target.value as EngineName)}
-              disabled={uploading}
-            >
-              {(Object.keys(ENGINE_LABELS) as EngineName[]).map((value) => (
-                <option key={value} value={value} disabled={!engineAvailable(value)}>
-                  {engineOptionLabel(value)}
-                </option>
-              ))}
-            </select>
-          </label>
+          <details className="advanced">
+            <summary>Opciones avanzadas</summary>
+            <div className="advanced__grid">
+              <label className="field">
+                <span>Motor de extracción</span>
+                <select
+                  value={engine}
+                  onChange={(event) => setEngine(event.target.value as EngineName)}
+                  disabled={uploading}
+                >
+                  {(Object.keys(ENGINE_LABELS) as EngineName[]).map((value) => (
+                    <option key={value} value={value} disabled={!engineAvailable(value)}>
+                      {engineOptionLabel(value)}
+                    </option>
+                  ))}
+                </select>
+              </label>
 
-          <label className="field">
-            <span>DPI para OCR</span>
-            <input
-              type="number"
-              min={72}
-              max={600}
-              step={10}
-              value={dpi}
-              onChange={(event) => setDpi(Number(event.target.value))}
-              disabled={uploading}
-            />
-          </label>
+              <label className="field">
+                <span>Resolución para escaneados</span>
+                <select
+                  value={dpi}
+                  onChange={(event) => setDpi(Number(event.target.value))}
+                  disabled={uploading}
+                >
+                  {DPI_CHOICES.map((choice) => (
+                    <option key={choice.value} value={choice.value}>
+                      {choice.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            </div>
+          </details>
 
           <label className="checkbox-field">
             <input
               type="checkbox"
-              checked={verify}
+              checked={verify && tectonicReady}
               onChange={(event) => setVerify(event.target.checked)}
-              disabled={uploading}
+              disabled={uploading || !tectonicReady}
             />
             <span>
               <strong>Compilar y verificar con Tectonic</strong>
               <small>
                 {tectonicReady
                   ? "Compilación 100 % offline usando la caché TeX local."
-                  : "La verificación offline requiere Tectonic y la caché TeX precalentada."}
+                  : capabilities?.tectonic.available
+                    ? "Falta preparar la caché TeX: ejecuta «latexscanner cache warm» una vez. Mientras tanto obtendrás el .tex sin PDF."
+                    : "Tectonic no está instalado. Obtendrás el .tex, pero sin PDF compilado."}
               </small>
             </span>
           </label>

@@ -123,6 +123,10 @@ export async function resumeJob(jobId: string): Promise<JobInfo> {
   return (await response.json()) as JobInfo;
 }
 
+export async function deleteJob(jobId: string): Promise<void> {
+  await request(`/api/jobs/${jobId}`, { method: "DELETE" });
+}
+
 export async function getTex(jobId: string): Promise<string> {
   const response = await request(`/api/jobs/${jobId}/tex`);
   return await response.text();
