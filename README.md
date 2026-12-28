@@ -213,9 +213,28 @@ LaTeX con línea, el código `.tex` con copiar/descargar y el proyecto `.zip`.
   `~/.local/share/latexscanner/jobs` (Linux), override
   `LATEXSCANNER_JOBS_DIR`. Los trabajos interrumpidos al cerrar la app se
   marcan como reanudables.
-- Empaquetado final con binarios/instaladores (sidecar Python, MSI, AppImage)
-  queda para M6; el shell busca `latexscanner-backend` junto al ejecutable o
-  usa el entorno del proyecto/`uv` en desarrollo.
+
+### Construir un instalador
+
+El instalador incluye el motor, el OCR, Tectonic y la caché TeX: la app
+instalada no necesita Python ni red. Se construye en el mismo sistema para el
+que se instala (Linux o Windows, x86-64) y requiere Node, Rust y red.
+
+```bash
+export UV_PROJECT_ENVIRONMENT="$PWD/apps/desktop/src-tauri/target/backend-env"
+uv sync --python 3.12 --no-dev --no-editable --group packaging \
+  --extra ocr --extra desktop --reinstall-package latexscanner
+uv run --no-sync python packaging/build_backend.py
+unset UV_PROJECT_ENVIRONMENT
+
+cd apps/desktop && npm ci
+npx tauri build --config src-tauri/tauri.bundle.conf.json --bundles deb,appimage  # Windows: nsis
+```
+
+El resultado queda en `apps/desktop/src-tauri/target/release/bundle`.
+En Arch y otras distribuciones recientes, define `NO_STRIP=true` para el AppImage.
+`python packaging/smoke_test.py <motor>` convierte dos documentos con el motor
+empaquetado para comprobarlo. Docling y pix2tex no se incluyen.
 
 ## Arquitectura
 

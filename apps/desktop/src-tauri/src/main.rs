@@ -77,20 +77,21 @@ fn venv_python(root: &Path) -> Option<PathBuf> {
     candidates.into_iter().find(|candidate| candidate.is_file())
 }
 
-fn sidecar_binary() -> Option<PathBuf> {
-    let exe_dir = env::current_exe().ok()?.parent()?.to_path_buf();
-    let names = if cfg!(windows) {
-        ["latexscanner-backend.exe", "latexscanner-backend"]
+/// Motor incluido en el instalador. En desarrollo se usa siempre el código del proyecto.
+fn bundled_backend(resources: Option<&Path>) -> Option<PathBuf> {
+    if cfg!(debug_assertions) {
+        return None;
+    }
+    let name = if cfg!(windows) {
+        "latexscanner-backend.exe"
     } else {
-        ["latexscanner-backend", "latexscanner-backend.exe"]
+        "latexscanner-backend"
     };
-    names
-        .into_iter()
-        .map(|name| exe_dir.join(name))
-        .find(|candidate| candidate.is_file())
+    let candidate = resources?.join("backend").join(name);
+    candidate.is_file().then_some(candidate)
 }
 
-fn build_command(port: u16) -> Result<Command, String> {
+fn build_command(port: u16, resources: Option<&Path>) -> Result<Command, String> {
     if let Ok(explicit) = env::var("LATEXSCANNER_BACKEND_BIN") {
         let path = PathBuf::from(explicit);
         if !path.is_file() {
@@ -104,8 +105,8 @@ fn build_command(port: u16) -> Result<Command, String> {
         return Ok(command);
     }
 
-    if let Some(sidecar) = sidecar_binary() {
-        let mut command = Command::new(sidecar);
+    if let Some(backend) = bundled_backend(resources) {
+        let mut command = Command::new(backend);
         command.arg("--port").arg(port.to_string());
         return Ok(command);
     }
@@ -156,8 +157,8 @@ fn build_command(port: u16) -> Result<Command, String> {
     )
 }
 
-fn spawn_backend(port: u16, token: &str) -> Result<Child, String> {
-    let mut command = build_command(port)?;
+fn spawn_backend(port: u16, token: &str, resources: Option<&Path>) -> Result<Child, String> {
+    let mut command = build_command(port, resources)?;
     // El token va por el entorno: los argumentos son visibles para otros usuarios.
     // El backend termina al cerrarse su stdin, así que no queda huérfano aunque
     // esta ventana muera sin llegar a RunEvent::Exit.
@@ -180,28 +181,27 @@ fn spawn_backend(port: u16, token: &str) -> Result<Child, String> {
 }
 
 fn main() {
+    let app = tauri::Builder::default()
+        .invoke_handler(tauri::generate_handler![api_auth])
+        .build(tauri::generate_context!())
+        .expect("error al construir la aplicación de escritorio");
+
+    // El estado se registra antes de `run`, que es cuando se crea la ventana.
     let port = pick_port();
     let token = Uuid::new_v4().simple().to_string();
-    let url = format!("http://127.0.0.1:{port}");
-    let child = match spawn_backend(port, &token) {
+    let resources = app.path().resource_dir().ok();
+    let child = match spawn_backend(port, &token, resources.as_deref()) {
         Ok(process) => Some(process),
         Err(error) => {
             eprintln!("{error}");
             None
         }
     };
-
-    let state = BackendState {
-        url,
+    app.manage(BackendState {
+        url: format!("http://127.0.0.1:{port}"),
         token,
         child: Mutex::new(child),
-    };
-
-    let app = tauri::Builder::default()
-        .manage(state)
-        .invoke_handler(tauri::generate_handler![api_auth])
-        .build(tauri::generate_context!())
-        .expect("error al construir la aplicación de escritorio");
+    });
 
     app.run(|app_handle, event| {
         if let RunEvent::Exit = event {

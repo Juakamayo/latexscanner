@@ -1,0 +1,13 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "bundle": {
+    "category": "Productivity",
+    "license": "Apache-2.0",
+    "licenseFile": "../../../LICENSE",
+    "shortDescription": "PDF e imágenes a LaTeX, 100 % en local",
+    "longDescription": "Convierte documentos PDF e imágenes en LaTeX compilable sin conexión. Incluye el motor de reconocimiento y Tectonic.",
+    "resources": {
+      "target/backend/dist/latexscanner-backend/": "backend/"
+    }
+  }
+}
