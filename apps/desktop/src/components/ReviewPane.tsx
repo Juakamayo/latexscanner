@@ -14,10 +14,11 @@ import { PageImage } from "./PageImage";
 interface ReviewPaneProps {
   job: JobInfo;
   tex: string;
-  actionBusy: "cancel" | "resume" | null;
+  actionBusy: "cancel" | "resume" | "delete" | null;
   actionError: string | null;
   onCancel: () => void;
   onResume: () => void;
+  onDelete: () => void;
 }
 
 type Tab = "review" | "tex";
@@ -87,9 +88,11 @@ export function ReviewPane({
   actionError,
   onCancel,
   onResume,
+  onDelete,
 }: ReviewPaneProps) {
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState<Tab>("review");
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState<DownloadKind | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
@@ -179,6 +182,69 @@ export function ReviewPane({
                   : "Reanudar"}
             </button>
           )}
+          {job.has_tex && !active && !confirmingDelete && (
+            <>
+              <button
+                type="button"
+                className="button button--primary"
+                onClick={() => void handleDownload("zip")}
+                disabled={downloading !== null}
+                title="main.tex, figuras y PDF compilado"
+              >
+                {downloading === "zip" ? "Preparando…" : "Descargar proyecto"}
+              </button>
+              <button
+                type="button"
+                className="button button--secondary"
+                onClick={() => void handleDownload("tex")}
+                disabled={downloading !== null}
+              >
+                {downloading === "tex" ? "Preparando…" : ".tex"}
+              </button>
+              {job.has_pdf && (
+                <button
+                  type="button"
+                  className="button button--secondary"
+                  onClick={() => void handleDownload("pdf")}
+                  disabled={downloading !== null}
+                >
+                  {downloading === "pdf" ? "Preparando…" : "PDF"}
+                </button>
+              )}
+            </>
+          )}
+          {!active && !confirmingDelete && (
+            <button
+              type="button"
+              className="button button--ghost"
+              onClick={() => setConfirmingDelete(true)}
+              disabled={actionBusy !== null}
+            >
+              Eliminar
+            </button>
+          )}
+          {!active && confirmingDelete && (
+            <div className="confirm-delete" role="group" aria-label="Confirmar eliminación">
+              <span>Se borrarán la copia del documento y sus resultados.</span>
+              <button
+                type="button"
+                className="button button--danger-ghost"
+                onClick={onDelete}
+                disabled={actionBusy !== null}
+              >
+                {actionBusy === "delete" ? "Eliminando…" : "Eliminar"}
+              </button>
+              <button
+                type="button"
+                className="button button--ghost"
+                onClick={() => setConfirmingDelete(false)}
+                disabled={actionBusy !== null}
+                autoFocus
+              >
+                Conservar
+              </button>
+            </div>
+          )}
         </div>
       </header>
 
@@ -188,90 +254,91 @@ export function ReviewPane({
         </p>
       )}
 
-      <div className="progress-card">
-        <div className="progress-card__head">
-          <div>
-            <span className="progress-stage">{stageLabel(job.stage)}</span>
-            <p className="progress-message">
-              {job.progress.message ||
-                (job.status === "completed"
-                  ? "Conversión completada."
-                  : "Preparando el trabajo…")}
-            </p>
-          </div>
-          {total > 0 && (
-            <div className="page-counter" aria-live="polite">
-              <strong>{current}</strong>
-              <span>/ {total} páginas</span>
+      {downloadError && (
+        <p className="form-error" role="alert">
+          {downloadError}
+        </p>
+      )}
+
+      {job.status !== "completed" && (
+        <div className="progress-card">
+          <div className="progress-card__head">
+            <div>
+              <span className="progress-stage">{stageLabel(job.stage)}</span>
+              <p className="progress-message">
+                {job.progress.message || "Preparando el trabajo…"}
+              </p>
             </div>
-          )}
-        </div>
-        <div
-          className={`progress-bar${
-            job.status === "failed"
-              ? " progress-bar--failed"
-              : job.status === "cancelled" || job.status === "interrupted"
-                ? " progress-bar--muted"
-                : ""
-          }${active && total === 0 ? " progress-bar--indeterminate" : ""}`}
-          role="progressbar"
-          aria-valuemin={0}
-          aria-valuemax={total || 100}
-          aria-valuenow={total > 0 ? current : undefined}
-          aria-label="Progreso de la conversión"
-        >
-          <span style={{ width: total > 0 ? `${percent}%` : "35%" }} />
-        </div>
-        <div className="stage-track" aria-label="Etapas">
-          {STAGE_STEPS.filter((step) => step.key !== "verify" || job.options.verify).map(
-            (step, stepPosition) => {
-              const stepStages =
-                step.key === "extract"
-                  ? ["classify", "extract", "formulas"]
-                  : step.key === "emit"
-                    ? ["emit"]
-                    : ["verify"];
-              const stepIndex = Math.min(...stepStages.map(stageIndex));
-              const nextStep = STAGE_STEPS[stepPosition + 1];
-              const nextIndex = nextStep
-                ? Math.min(
-                    ...(nextStep.key === "emit"
+            {total > 0 && (
+              <div className="page-counter" aria-live="polite">
+                <strong>{current}</strong>
+                <span>/ {total} páginas</span>
+              </div>
+            )}
+          </div>
+          <div
+            className={`progress-bar${
+              job.status === "failed"
+                ? " progress-bar--failed"
+                : job.status === "cancelled" || job.status === "interrupted"
+                  ? " progress-bar--muted"
+                  : ""
+            }${active && total === 0 ? " progress-bar--indeterminate" : ""}`}
+            role="progressbar"
+            aria-valuemin={0}
+            aria-valuemax={total || 100}
+            aria-valuenow={total > 0 ? current : undefined}
+            aria-label="Progreso de la conversión"
+          >
+            <span style={{ width: total > 0 ? `${percent}%` : "35%" }} />
+          </div>
+          <div className="stage-track" aria-label="Etapas">
+            {STAGE_STEPS.filter((step) => step.key !== "verify" || job.options.verify).map(
+              (step, stepPosition) => {
+                const stepStages =
+                  step.key === "extract"
+                    ? ["classify", "extract", "formulas"]
+                    : step.key === "emit"
                       ? ["emit"]
-                      : nextStep.key === "verify"
-                        ? ["verify"]
-                        : ["done"]
-                    ).map(stageIndex),
-                  )
-                : stageIndex("done");
-              const done =
-                job.status === "completed"
-                  ? true
-                  : !active && job.status !== "failed"
-                    ? index > stepIndex
-                    : index >= nextIndex;
-              const currentStep =
-                active &&
-                !done &&
-                (step.key === "extract"
-                  ? ["classify", "extract", "formulas"].includes(job.stage)
-                  : step.key === "emit"
-                    ? job.stage === "emit"
-                    : job.stage === "verify");
-              return (
-                <span
-                  key={step.key}
-                  className={`stage-pill${done ? " stage-pill--done" : ""}${
-                    currentStep ? " stage-pill--active" : ""
-                  }`}
-                >
-                  <span className="stage-pill__dot" aria-hidden="true" />
-                  {step.label}
-                </span>
-              );
-            },
-          )}
+                      : ["verify"];
+                const stepIndex = Math.min(...stepStages.map(stageIndex));
+                const nextStep = STAGE_STEPS[stepPosition + 1];
+                const nextIndex = nextStep
+                  ? Math.min(
+                      ...(nextStep.key === "emit"
+                        ? ["emit"]
+                        : nextStep.key === "verify"
+                          ? ["verify"]
+                          : ["done"]
+                      ).map(stageIndex),
+                    )
+                  : stageIndex("done");
+                const done =
+                  !active && job.status !== "failed" ? index > stepIndex : index >= nextIndex;
+                const currentStep =
+                  active &&
+                  !done &&
+                  (step.key === "extract"
+                    ? ["classify", "extract", "formulas"].includes(job.stage)
+                    : step.key === "emit"
+                      ? job.stage === "emit"
+                      : job.stage === "verify");
+                return (
+                  <span
+                    key={step.key}
+                    className={`stage-pill${done ? " stage-pill--done" : ""}${
+                      currentStep ? " stage-pill--active" : ""
+                    }`}
+                  >
+                    <span className="stage-pill__dot" aria-hidden="true" />
+                    {step.label}
+                  </span>
+                );
+              },
+            )}
+          </div>
         </div>
-      </div>
+      )}
 
       <div className="tabs" role="tablist" aria-label="Resultado">
         <button
@@ -381,8 +448,7 @@ export function ReviewPane({
             job.warnings.length > 0 ||
             job.fixes.length > 0 ||
             job.error ||
-            job.latex_errors.length > 0 ||
-            job.has_tex) && (
+            job.latex_errors.length > 0) && (
             <div className="result-grid">
               {job.summary && (
                 <article className="card">
@@ -458,39 +524,6 @@ export function ReviewPane({
                       <li key={`${warning}-${warningIndex}`}>{warning}</li>
                     ))}
                   </ul>
-                </article>
-              )}
-
-              {job.has_tex && (
-                <article className="card">
-                  <h3>Descargas</h3>
-                  <div className="download-list">
-                    <button
-                      type="button"
-                      className="button button--secondary"
-                      onClick={() => void handleDownload("tex")}
-                      disabled={downloading !== null}
-                    >
-                      {downloading === "tex" ? "Preparando…" : "Descargar .tex"}
-                    </button>
-                    <button
-                      type="button"
-                      className="button button--secondary"
-                      onClick={() => void handleDownload("zip")}
-                      disabled={downloading !== null}
-                    >
-                      {downloading === "zip" ? "Preparando…" : "Proyecto .zip"}
-                    </button>
-                    <button
-                      type="button"
-                      className="button button--secondary"
-                      onClick={() => void handleDownload("pdf")}
-                      disabled={downloading !== null || !job.has_pdf}
-                    >
-                      {downloading === "pdf" ? "Preparando…" : "PDF compilado"}
-                    </button>
-                  </div>
-                  {downloadError && <p className="form-error">{downloadError}</p>}
                 </article>
               )}
             </div>

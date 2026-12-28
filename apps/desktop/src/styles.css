@@ -701,6 +701,36 @@ p {
   gap: 14px;
 }
 
+.options-grid > .field,
+.advanced {
+  grid-column: 1 / -1;
+}
+
+.advanced summary {
+  cursor: pointer;
+  width: fit-content;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.advanced__grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  margin-top: 12px;
+}
+
+.confirm-delete {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--ink-soft);
+}
+
 .field {
   display: flex;
   flex-direction: column;
@@ -829,6 +859,8 @@ p {
 
 .job-header__actions {
   display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
   align-items: center;
   gap: 8px;
 }
@@ -1254,12 +1286,6 @@ p {
   display: inline-block;
   font-weight: 700;
   margin-right: 6px;
-}
-
-.download-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
 }
 
 .tex-toolbar {

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   cancelJob,
   createJobFromFile,
+  deleteJob,
   getCapabilities,
   getHealth,
   getJob,
@@ -36,7 +37,7 @@ export default function App() {
   const [tex, setTex] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
-  const [actionBusy, setActionBusy] = useState<"cancel" | "resume" | null>(null);
+  const [actionBusy, setActionBusy] = useState<"cancel" | "resume" | "delete" | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [pollNonce, setPollNonce] = useState(0);
@@ -228,6 +229,22 @@ export default function App() {
     }
   }, [job]);
 
+  const handleDelete = useCallback(async (): Promise<void> => {
+    if (!job) {
+      return;
+    }
+    setActionBusy("delete");
+    setActionError(null);
+    try {
+      await deleteJob(job.id);
+      setJobs((previous) => previous.filter((item) => item.id !== job.id));
+      handleNew();
+    } catch (caught: unknown) {
+      setActionBusy(null);
+      setActionError(errorMessage(caught));
+    }
+  }, [handleNew, job]);
+
   if (backendState === "connecting" && capabilities === null) {
     return (
       <div className="splash">
@@ -303,7 +320,7 @@ export default function App() {
           onSelect={handleSelect}
           onNew={handleNew}
         />
-        <main className="content">
+        <main className="content" key={selectedJobId ?? "new"}>
           {selectedJobId === null ? (
             <UploadPanel
               capabilities={capabilities}
@@ -320,6 +337,7 @@ export default function App() {
               actionError={actionError ?? loadError}
               onCancel={() => void handleCancel()}
               onResume={() => void handleResume()}
+              onDelete={() => void handleDelete()}
             />
           ) : (
             <div className="content-placeholder">

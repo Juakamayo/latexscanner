@@ -9,6 +9,7 @@ from __future__ import annotations
 import os
 import secrets
 import tempfile
+import uuid
 import zipfile
 from pathlib import Path
 from typing import Annotated, Any, Literal
@@ -148,7 +149,7 @@ def create_app(
         CORSMiddleware,
         allow_origin_regex=_ALLOWED_ORIGIN_REGEX,
         allow_credentials=False,
-        allow_methods=["GET", "POST", "OPTIONS"],
+        allow_methods=["GET", "POST", "DELETE", "OPTIONS"],
         allow_headers=["Content-Type", "X-LaTeXScanner-Token"],
         expose_headers=["Content-Disposition"],
     )
@@ -255,6 +256,21 @@ def create_app(
     @app.get("/api/jobs/{job_id}", response_model=JobInfo)
     def get_job(job_id: str) -> JobInfo:
         return _job_or_404(manager, job_id)
+
+    @app.delete("/api/jobs/{job_id}", status_code=status.HTTP_204_NO_CONTENT)
+    def delete_job(job_id: str) -> None:
+        try:
+            manager.delete_job(job_id)
+        except JobNotFoundError:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Trabajo no encontrado.",
+            ) from None
+        except JobStateError as exc:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=str(exc),
+            ) from None
 
     @app.post("/api/jobs/{job_id}/cancel", response_model=JobInfo)
     def cancel_job(job_id: str) -> JobInfo:
@@ -412,7 +428,7 @@ def create_app(
 
         image.thumbnail((_MAX_PREVIEW_SIDE, _MAX_PREVIEW_SIDE))
         cache_dir.mkdir(parents=True, exist_ok=True)
-        temp_png = cache_dir / f".{page}.tmp.png"
+        temp_png = cache_dir / f".{page}.{uuid.uuid4().hex}.tmp.png"
         image.save(temp_png, format="PNG", optimize=True)
         os.replace(temp_png, cache_file)
         return FileResponse(cache_file, media_type="image/png")

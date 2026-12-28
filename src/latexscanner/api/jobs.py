@@ -429,6 +429,30 @@ class JobManager:
         self._start_worker(job_id)
         return info
 
+    def delete_job(self, job_id: str) -> None:
+        """Erase a finished job: the copied document, its results and its history."""
+
+        with self._lock:
+            state = self._jobs.get(job_id)
+            if state is None:
+                raise JobNotFoundError(job_id)
+            thread = self._threads.get(job_id)
+            if state.status in {JobStatus.QUEUED, JobStatus.RUNNING} or (
+                thread is not None and thread.is_alive()
+            ):
+                raise JobStateError("Cancela el trabajo y espera a que se detenga para eliminarlo.")
+            try:
+                shutil.rmtree(self.job_dir(job_id))
+            except FileNotFoundError:
+                pass
+            except OSError as exc:
+                raise JobStateError(
+                    "No se pudieron borrar todos los archivos; inténtalo de nuevo."
+                ) from exc
+            del self._jobs[job_id]
+            self._events.pop(job_id, None)
+            self._threads.pop(job_id, None)
+
     # -------------------------------------------------------------- worker
     def _run_job(self, job_id: str) -> None:
         context: RunContext | None = None

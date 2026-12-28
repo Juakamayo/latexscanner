@@ -197,9 +197,11 @@ página, permite **Cancelar** y **Reanudar** (los checkpoints se guardan por
 página en el directorio local de trabajos), y presenta **Revisión lado a lado**
 (original vs. PDF compilado), avisos, correcciones automáticas, errores de
 LaTeX con línea, el código `.tex` con copiar/descargar y el proyecto `.zip`.
+**Eliminar** borra del equipo la copia del documento y todos sus resultados.
 
 - API local: `GET /api/health`, `GET /api/capabilities`, `GET/POST /api/jobs`,
   `POST /api/jobs/from-path`, `POST /api/jobs/{id}/cancel|resume`,
+  `DELETE /api/jobs/{id}`,
   `GET /api/jobs/{id}/tex|pdf|project.zip`,
   `GET /api/jobs/{id}/preview/{original|compiled}/{page}`. Sin docs públicas
   (`/docs` deshabilitado) y CORS limitado a orígenes localhost/Tauri.
