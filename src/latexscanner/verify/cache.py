@@ -17,10 +17,11 @@ from latexscanner.verify.compiler import (
 )
 
 #: Bumped whenever the warm-up templates change so stale caches are detected.
-CACHE_WARM_VERSION = 2
+CACHE_WARM_VERSION = 3
 _WARM_MANIFEST = ".warm-manifest.json"
 
-#: Template exercising every package emitted by LaTeXScanner (hybrid + faithful).
+#: Template exercising the packages of the hybrid and semantic modes and every Babel
+#: language returned by ``detect_language``.
 WARM_TEMPLATE = r"""\documentclass[11pt,a4paper]{article}
 \usepackage{iftex}
 \ifPDFTeX
@@ -30,7 +31,7 @@ WARM_TEMPLATE = r"""\documentclass[11pt,a4paper]{article}
 \else
   \usepackage{fontspec}
 \fi
-\usepackage[spanish]{babel}
+\usepackage[english,spanish]{babel}
 \usepackage{graphicx}
 \usepackage{amsmath}
 \usepackage{booktabs}
@@ -72,6 +73,40 @@ Texto en \textbf{negrita}, \textit{cursiva} y \texttt{monoespaciada}.
 \end{document}
 """
 
+#: Preamble of the faithful mode. It keeps the original font sizes, and each optical
+#: size of Latin Modern and Computer Modern is a separate file in the cache.
+WARM_FAITHFUL_TEMPLATE = r"""\documentclass{article}
+\usepackage[paperwidth=595.28bp,paperheight=841.89bp,margin=0pt]{geometry}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage[english,spanish]{babel}
+\usepackage[absolute,overlay]{textpos}
+\TPGrid{1000}{1000}
+\usepackage{amsmath}
+\usepackage{array}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{tabularx}
+\usepackage[hidelinks]{hyperref}
+\pagestyle{empty}
+\newcommand{\sample}[1]{\fontsize{#1bp}{#1bp}\selectfont
+  Texto \textbf{negrita} \textit{cursiva}
+  $\displaystyle \text{E} = mc^2 + \sum_{i=1}^{n} \frac{a_i}{b_i}$\par}
+\begin{document}
+\begin{textblock}{900}(50,50)
+\sample{5}\sample{6}\sample{7}\sample{8}\sample{9}\sample{10}\sample{11}
+\sample{12}\sample{14}\sample{17}\sample{20}\sample{25}\sample{36}
+\end{textblock}
+\null\clearpage
+\end{document}
+"""
+
 #: Plain article using default Computer Modern fonts (for arbitrary user .tex files).
 WARM_PLAIN_TEMPLATE = r"""\documentclass{article}
 \usepackage{amsmath}
@@ -91,6 +126,12 @@ Texto de ejemplo con lista, \textbf{negrita} y \textit{cursiva}.
 \end{equation}
 \end{document}
 """
+
+_WARM_TEMPLATES = {
+    "warm.tex": WARM_TEMPLATE,
+    "warm-faithful.tex": WARM_FAITHFUL_TEMPLATE,
+    "warm-plain.tex": WARM_PLAIN_TEMPLATE,
+}
 
 
 @dataclass
@@ -126,7 +167,7 @@ def _write_warm_manifest(path: Path) -> None:
     path.mkdir(parents=True, exist_ok=True)
     payload = {
         "version": CACHE_WARM_VERSION,
-        "templates": ["warm.tex", "warm-plain.tex"],
+        "templates": list(_WARM_TEMPLATES),
         "warmed_at": datetime.now(UTC).isoformat(timespec="seconds"),
     }
     temp = path / (_WARM_MANIFEST + ".tmp")
@@ -175,10 +216,7 @@ def warm_tex_cache(
 
     with tempfile.TemporaryDirectory(prefix="latexscanner-cache-") as tmp:
         work_dir = Path(tmp)
-        for name, template in (
-            ("warm.tex", WARM_TEMPLATE),
-            ("warm-plain.tex", WARM_PLAIN_TEMPLATE),
-        ):
+        for name, template in _WARM_TEMPLATES.items():
             tex_path = work_dir / name
             tex_path.write_text(template, encoding="utf-8")
             result = compile_tex(
@@ -199,6 +237,7 @@ def warm_tex_cache(
 
 __all__ = [
     "CACHE_WARM_VERSION",
+    "WARM_FAITHFUL_TEMPLATE",
     "WARM_PLAIN_TEMPLATE",
     "WARM_TEMPLATE",
     "TexCacheStatus",

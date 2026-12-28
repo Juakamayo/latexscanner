@@ -1,12 +1,16 @@
 from __future__ import annotations
 
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
 from typer.testing import CliRunner
 
+from latexscanner.benchmark import compile_offline_metric, load_fixtures
 from latexscanner.cli import app
+from latexscanner.ingest import extract
+from latexscanner.latex.emitter import OutputMode, emit
 from latexscanner.verify import compile_tex, tex_cache_status, verify_tex, warm_tex_cache
 
 TECTONIC = shutil.which("tectonic") or ""
@@ -20,10 +24,18 @@ runner = CliRunner()
 
 
 @pytest.fixture(scope="module")
-def warmed_cache() -> Path:
-    target = warm_tex_cache(tectonic_path=TECTONIC, timeout=600)
-    assert tex_cache_status(TECTONIC).file_count > 0
-    return target
+def warmed_cache(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """A cache holding only what ``cache warm`` downloads.
+
+    Sharing the user's cache would hide gaps in the warm-up templates, because
+    online compilations add their packages to it.
+    """
+
+    with pytest.MonkeyPatch.context() as patch:
+        patch.setenv("LATEXSCANNER_TEX_CACHE", str(tmp_path_factory.mktemp("texcache")))
+        target = warm_tex_cache(tectonic_path=TECTONIC, timeout=600)
+        assert tex_cache_status(TECTONIC).file_count > 0
+        yield target
 
 
 def test_warm_cache_allows_offline_compile(warmed_cache: Path, tmp_path: Path) -> None:
@@ -85,3 +97,20 @@ def test_cli_verify_offline(warmed_cache: Path, tmp_path: Path) -> None:
     assert "Verificación" in result.stdout
     assert (tmp_path / "doc.pdf").is_file()
     assert r"Hola \& mundo" in tex_path.read_text(encoding="utf-8")
+
+
+@pytest.mark.parametrize("mode", list(OutputMode))
+def test_benchmark_fixtures_compile_offline_after_warm_up(
+    warmed_cache: Path, tmp_path: Path, mode: OutputMode
+) -> None:
+    """Covers Spanish and English documents, tables and formulas."""
+
+    del warmed_cache
+    fixtures = load_fixtures(Path(__file__).parents[1] / "benchmarks" / "fixtures").fixtures
+    tex_paths = [
+        emit(extract(fixture.source), tmp_path / fixture.entry.id, mode).tex_path
+        for fixture in fixtures
+        if fixture.entry.kind != "scanned"
+    ]
+    result = compile_offline_metric(tex_paths)
+    assert (result.status, result.percent) == ("measured", 100.0)
