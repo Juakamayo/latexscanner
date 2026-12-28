@@ -110,6 +110,7 @@ module = [
   "pix2tex.*",
   "munch.*",
   "numpy.*",
+  "cv2.*",
   "docling.*",
   "docling_core.*",
   "PIL.*",

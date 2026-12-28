@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import importlib.util
 from dataclasses import dataclass
+from itertools import pairwise
 from pathlib import Path
 from typing import Any
 
@@ -81,6 +82,11 @@ class _Line:
     y0: float
     x1: float
     y1: float
+    bold: bool = False
+    #: Font size measured on the image; 0 when only the text box is known.
+    measured: float = 0.0
+    #: Free space up to the right edge of its column.
+    room: float = 0.0
 
     @property
     def height(self) -> float:
@@ -92,7 +98,7 @@ class _Line:
 
     @property
     def size(self) -> float:
-        return _estimate_size(self.text, self.width)
+        return self.measured or _estimate_size(self.text, self.width)
 
 
 @dataclass
@@ -153,10 +159,25 @@ def lines_from_result(result: Any, scale: float) -> list[_Line]:
     return lines
 
 
+def _breaks_after(line: _Line, following: _Line) -> bool:
+    """Whether the next word would have fitted: the line was ended on purpose."""
+
+    word = following.text.split()[0]
+    needed = following.width * (len(word) + 1) / len(following.text)
+    return line.room > needed + 0.5 * line.size
+
+
+def _mark_room(lines: list[_Line]) -> None:
+    for line in lines:
+        column = [other.x1 for other in lines if abs(other.x0 - line.x0) < line.size]
+        # One line alone does not tell where its column ends.
+        line.room = max(column) - line.x1 if len(column) > 2 else 0.0
+
+
 def _can_merge(group: _Group, line: _Line) -> bool:
     """Whether ``line`` continues the paragraph represented by ``group``."""
 
-    if starts_block(line.text):
+    if starts_block(line.text) or line.bold != group.lines[-1].bold:
         return False
     if (
         min(len(line.text), len(group.text)) >= _MIN_SIZED_CHARS
@@ -166,6 +187,9 @@ def _can_merge(group: _Group, line: _Line) -> bool:
     gap = line.y0 - group.y1
     if gap < -0.5 * group.height or gap > 0.75 * group.height:
         return False
+    wrapped = any(not _breaks_after(a, b) for a, b in pairwise(group.lines))
+    if wrapped and _breaks_after(group.lines[-1], line):
+        return False  # Last line of a paragraph.
     overlap = min(group.x1, line.x1) - max(group.x0, line.x0)
     return overlap >= 0.6 * min(group.width, line.width)
 
@@ -183,8 +207,10 @@ def group_lines(lines: list[_Line]) -> list[_Group]:
     for line in lines:
         if groups and _can_merge(groups[-1], line):
             group = groups[-1]
+            # Addresses and similar: short lines that must stay apart.
+            broken = _breaks_after(group.lines[-1], line)
             group.lines.append(line)
-            group.text = _join(group.text, line.text)
+            group.text = f"{group.text}\n{line.text}" if broken else _join(group.text, line.text)
             total = sum(len(item.text) for item in group.lines)
             group.score = sum(item.score * len(item.text) for item in group.lines) / max(total, 1)
             group.x0 = min(group.x0, line.x0)
@@ -220,19 +246,23 @@ def _body_size(groups: list[_Group]) -> float:
 
 
 def _is_heading_like(group: _Group, body: float) -> bool:
+    # Bold text is wider: alone in one short line it is a heading at any size.
+    bold = all(line.bold for line in group.lines)
+    alone = bold and len(group.lines) == 1 and len(group.text) <= 80 and group.text[-1] not in ".,;"
     return (
         _MIN_SIZED_CHARS <= len(group.text) <= 120
-        and group.size >= body * _HEADING_RATIO
+        and (alone or group.size >= body * _HEADING_RATIO)
         and not starts_block(group.text)
     )
 
 
 def _heading_sizes(groups: list[_Group], body: float, title_index: int | None) -> list[float]:
     sizes: list[float] = []
+    # Up to 25 % apart is the noise of a scan, not another level.
     for index, group in sorted(enumerate(groups), key=lambda pair: pair[1].size, reverse=True):
         if index == title_index or not _is_heading_like(group, body):
             continue
-        if all(abs(group.size - size) / size > 0.10 for size in sizes):
+        if all(abs(group.size - size) / size > 0.25 for size in sizes):
             sizes.append(group.size)
     return sizes
 
@@ -270,7 +300,7 @@ def _build_blocks(groups: list[_Group], page_index: int, page_height: float) -> 
             level = 1
         elif _is_heading_like(group, body):
             for index, heading_size in enumerate(heading_sizes):
-                if abs(size - heading_size) / heading_size <= 0.10:
+                if abs(size - heading_size) / heading_size <= 0.25:
                     block_type = BlockType.SECTION
                     level = min(index + 1, 3)
                     break
@@ -284,7 +314,9 @@ def _build_blocks(groups: list[_Group], page_index: int, page_height: float) -> 
                 type=block_type,
                 text=text,
                 bbox=BBox(x0=group.x0, y0=group.y0, x1=group.x1, y1=group.y1),
-                style=TextStyle(font_size=round(size, 1)),
+                style=TextStyle(
+                    font_size=round(size, 1), bold=all(line.bold for line in group.lines)
+                ),
                 level=level,
                 confidence=max(0.0, min(1.0, group.score)),
                 reading_order=order,
@@ -292,6 +324,142 @@ def _build_blocks(groups: list[_Group], page_index: int, page_height: float) -> 
             )
         )
     return blocks
+
+
+def _page_blocks(
+    engine: Any,
+    image: Any,
+    unit: float,
+    index: int,
+    assets_dir: Path | None,
+    pdf: Path | None,
+) -> list[Block]:
+    """Blocks of a page in reading order. ``unit`` is the number of pixels per point."""
+
+    import numpy as np
+
+    from latexscanner.engines import page_layout as pl
+    from latexscanner.engines.scan_blocks import PageBuilder, TextLine
+
+    scan = pl.analyze(image, unit)
+    lines = [
+        TextLine(line.text, line.score, (line.x0, line.y0, line.x1, line.y1))
+        for line in lines_from_result(engine(scan.image), 1.0)
+    ]
+    sharp_page: list[tuple[Any, float]] = []
+
+    def sharp() -> tuple[Any, float]:
+        """Page used for the images: rendered at 300 dpi when the source allows it."""
+
+        if not sharp_page:
+            factor = 300 / (unit * 72)
+            if pdf is None or factor <= 1.05:
+                sharp_page.append((scan.image, 1.0))
+            else:
+                page = np.asarray(render_pdf_page(pdf, index, dpi=300))
+                sharp_page.append(
+                    (pl.rotate_page(page, scan.angle), page.shape[1] / scan.image.shape[1])
+                )
+        return sharp_page[0]
+
+    def read(box: pl.Box) -> tuple[str, float]:
+        x0, y0, x1, y1 = box
+        crop = scan.image[y0:y1, x0:x1]
+        result = engine(crop, use_det=False, use_cls=False, use_rec=True)
+        texts, scores = getattr(result, "txts", None), getattr(result, "scores", None)
+        return (" ".join(str(texts[0]).split()), float(scores[0])) if texts and scores else ("", 0)
+
+    builder = PageBuilder(
+        scan, lines, page_index=index, assets_dir=assets_dir, sharp=sharp, read=read
+    )
+    builder.add_tables()
+    builder.add_drawings()
+
+    text = [
+        _Line(
+            line.text,
+            line.score,
+            line.box[0] / unit,
+            line.box[1] / unit,
+            line.box[2] / unit,
+            line.box[3] / unit,
+            line.bold,
+            line.size,
+        )
+        for line in builder.lines
+    ]
+    text.sort(key=lambda line: (line.y0, line.x0))
+    _mark_room(text)
+    items: list[_Line | Block] = [*text, *builder.blocks]
+    ordered = layout_order(
+        items,
+        lambda item: (
+            item.bbox or BBox(x0=0, y0=0, x1=0, y1=0)
+            if isinstance(item, Block)
+            else BBox(x0=item.x0, y0=item.y0, x1=item.x1, y1=item.y1)
+        ),
+    )
+    runs: list[list[_Line] | Block] = []
+    for item in ordered:
+        if isinstance(item, Block):
+            runs.append(item)
+        elif runs and isinstance(runs[-1], list):
+            runs[-1].append(item)
+        else:
+            runs.append([item])
+    grouped = [run if isinstance(run, Block) else group_lines(run) for run in runs]
+    groups = [group for run in grouped if isinstance(run, list) for group in run]
+    height = scan.image.shape[0] / unit
+    text_blocks = iter(_build_blocks(groups, index, height))
+    blocks: list[Block] = []
+    for run in grouped:
+        blocks.extend([run] if isinstance(run, Block) else [next(text_blocks) for _ in run])
+    _mark_alignment(blocks, scan.image.shape[1] / unit)
+    _mark_rules(blocks, [tuple(value / unit for value in rule) for rule in scan.rules])
+    for order, block in enumerate(blocks):
+        block.id = f"p{index + 1}-b{order + 1}"
+        block.reading_order = order
+    return blocks
+
+
+def _mark_alignment(blocks: list[Block], page_width: float) -> None:
+    boxes = [block.bbox for block in blocks if block.bbox is not None]
+    if not boxes:
+        return
+    left, right = min(box.x0 for box in boxes), max(box.x1 for box in boxes)
+    if right - left < 0.5 * page_width:
+        left, right = 0.12 * page_width, 0.88 * page_width
+    span = right - left
+    for block in blocks:
+        box = block.bbox
+        if box is None or block.type in {BlockType.TABLE, BlockType.LIST_ITEM}:
+            continue
+        before, after = box.x0 - left, right - box.x1
+        if min(before, after) > 0.05 * span and abs(before - after) < 0.05 * span:
+            block.style.alignment = "center"
+        elif before > 0.4 * span and after < 0.02 * span:
+            block.style.alignment = "right"
+
+
+def _mark_rules(blocks: list[Block], rules: list[tuple[float, ...]]) -> None:
+    """Remember the full-width lines that separate parts of the page."""
+
+    boxes = [block.bbox for block in blocks if block.bbox is not None]
+    if not boxes:
+        return
+    span = max(box.x1 for box in boxes) - min(box.x0 for box in boxes)
+    for x0, _, x1, y1 in rules:
+        above = [
+            block
+            for block in blocks
+            if block.bbox is not None and block.bbox.y1 <= y1 + 3 and block.type in _RULED_TYPES
+        ]
+        if x1 - x0 >= 0.7 * span and above:
+            nearest = max(above, key=lambda b: b.bbox.y1 if b.bbox else 0)
+            nearest.data["rule_below"] = True
+
+
+_RULED_TYPES = {BlockType.TITLE, BlockType.SECTION, BlockType.PARAGRAPH, BlockType.HEADER}
 
 
 class OcrEngine(Engine):
@@ -309,7 +477,6 @@ class OcrEngine(Engine):
         assets_dir: Path | None = None,
         context: RunContext | None = None,
     ) -> Document:
-        del assets_dir
         if not self.available():
             raise EngineNotAvailableError(
                 "El motor OCR no está instalado. Instálalo con: uv sync --extra ocr"
@@ -341,19 +508,18 @@ class OcrEngine(Engine):
                 context.check_cancelled()
             image = render_pdf_page(path, index, dpi=dpi) if is_pdf else single_image
             assert image is not None
-            result = engine(np.asarray(image))
-            lines = layout_order(
-                lines_from_result(result, scale),
-                lambda line: BBox(x0=line.x0, y0=line.y0, x1=line.x1, y1=line.y1),
-            )
-            groups = group_lines(lines)
-            width = image.width * scale
-            height = image.height * scale
             page = Page(
                 index=index,
-                width=width,
-                height=height,
-                blocks=_build_blocks(groups, index, height),
+                width=image.width * scale,
+                height=image.height * scale,
+                blocks=_page_blocks(
+                    engine,
+                    np.asarray(image),
+                    1 / scale,
+                    index,
+                    assets_dir,
+                    path if is_pdf else None,
+                ),
             )
             pages.append(page)
             if context is not None:

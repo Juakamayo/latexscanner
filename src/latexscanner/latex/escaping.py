@@ -37,10 +37,18 @@ _UNICODE = {
 _WHITESPACE = re.compile(r"[ \t\r\n]+")
 
 
+def _pair_quotes(text: str) -> str:
+    """Curl straight double quotes: Babel gives ``"`` another meaning in Spanish."""
+
+    return re.sub(r'(^|[\s(\[\u00bf\u00a1\u2014-])"(?=\S)', "\\1\u201c", text).replace(
+        '"', "\u201d"
+    )
+
+
 def escape(text: str) -> str:
     """Escape plain text so it is safe inside LaTeX text mode."""
 
-    normalised = _WHITESPACE.sub(" ", text).strip()
+    normalised = _pair_quotes(_WHITESPACE.sub(" ", text).strip())
     out: list[str] = []
     for char in normalised:
         if char in _UNICODE:

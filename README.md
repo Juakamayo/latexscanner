@@ -17,6 +17,18 @@ usa APIs externas y está diseñado para funcionar en un portátil sin GPU.
 > arrastrar y soltar, progreso por página, cancelar/reanudar y revisión lado a
 > lado original vs PDF compilado. Consulta el [roadmap](docs/roadmap.md).
 
+## Escaneos
+
+De una página escaneada o fotografiada, LaTeXScanner recupera la forma del
+documento y no solo sus palabras: endereza la página y corrige las sombras,
+rehace las tablas con sus líneas, proporciones, celdas combinadas y filas vacías,
+y conserva negritas, centrados, reglas, márgenes y pies de página.
+
+**Lo manuscrito no se transcribe.** Nombres, números, firmas y timbres se recortan
+del original y se colocan en su sitio; la lectura automática queda solo como
+comentario en el `.tex` y la conversión avisa para que la revises. Un nombre o un
+número mal leído sería peor que su imagen.
+
 ## ¿Por qué otro conversor?
 
 Las herramientas existentes (Docling, MinerU, Marker…) producen Markdown o
