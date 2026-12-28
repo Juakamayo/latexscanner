@@ -66,6 +66,7 @@ desktop.ini
 # SEAS local agent tooling (never committed)
 .seas/
 .opencode/
+.claude/
 AGENTS.md
 opencode.json
 
