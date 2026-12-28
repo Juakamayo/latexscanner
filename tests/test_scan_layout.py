@@ -141,3 +141,19 @@ def test_print_is_not_taken_for_handwriting(
         )
     ]
     assert wrong == []
+
+
+def test_doubts_point_to_the_handwriting_and_its_place(form_scan: Path, tmp_path: Path) -> None:
+    _, result, tex = _convert(form_scan, tmp_path)
+    written = [doubt for doubt in result.doubts if doubt.level == "handwriting"]
+    assert len(written) == 2
+    for doubt in written:
+        assert tex[doubt.start : doubt.end] == doubt.text
+        assert doubt.text.startswith(r"\manuscrito{")
+        assert doubt.page == 1
+    # First row, last column, of a page that was scanned crooked.
+    assert written[0].box is not None
+    x0, y0, x1, y1 = written[0].box
+    assert 0.70 < x0 < x1 < 0.86
+    assert 0.16 < y0 < y1 < 0.22
+    assert not [doubt for doubt in result.doubts if doubt.level == "error"]

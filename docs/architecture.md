@@ -75,6 +75,11 @@ Notas de implementación:
   lectura del OCR queda solo como comentario en el `.tex`, porque un nombre o un
   número mal leído es peor que su imagen. `latex/forms.py` escribe tablas,
   firmas, márgenes y pies de página.
+- `review.py` decide qué palabras de un escaneo conviene revisar. La confianza del
+  OCR no basta (escribe «garantia» con seguridad 1,00), así que se combina con un
+  vocabulario local con frecuencias. Las dudas viajan dentro del texto como
+  caracteres de uso privado hasta que el `.tex` está completo; entonces se quitan
+  y quedan sus posiciones, que el editor mantiene al cambiar el texto.
 - Cada bloque lleva `source` (`digital` u `ocr`) y `confidence` para que M5
   pueda enrutar solo los bloques dudosos a un VLM.
 - El motor Docling nunca descarga modelos: fija `HF_HUB_OFFLINE=1` y

@@ -21,6 +21,7 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
+from latexscanner import review
 from latexscanner.ir.schema import BBox, Block, BlockSource, BlockType, Document, Page
 from latexscanner.latex import forms
 from latexscanner.latex.escaping import escape, strip_bullet
@@ -43,6 +44,8 @@ class EmitResult:
     tex_path: Path
     warnings: list[str] = field(default_factory=list)
     assets: list[Path] = field(default_factory=list)
+    #: What may have been read wrongly, by its position in the file.
+    doubts: list[review.Doubt] = field(default_factory=list)
 
 
 _SKIPPED = {BlockType.HEADER, BlockType.FOOTER, BlockType.PAGE_NUMBER}
@@ -59,9 +62,9 @@ def _emit_heading(block: Block) -> str:
     command = _section_command(block.level)
     # A heading that already carries its number must not be numbered again.
     star = "*" if _NUMBERED_HEADING.match(block.text.strip()) else ""
-    text = escape(block.text)
+    text = escape(forms.marked(block))
     if block.style.alignment == "center" and block.source is BlockSource.OCR:
-        return f"\\{command}{star or f'[{{{text}}}]'}{{\\centering {text}}}"
+        return f"\\{command}{star or f'[{{{escape(block.text)}}}]'}{{\\centering {text}}}"
     return f"\\{command}{star}{{{text}}}"
 
 
@@ -71,7 +74,7 @@ def _emit_text(block: Block, *, bullet: bool = False) -> str:
     text = strip_bullet(block.text)[0] if bullet else block.text
     spans = block.data.get("spans")
     if not isinstance(spans, list):
-        return escape(text)
+        return escape(review.mark(text, block.data.get("doubts", [])))
     commands = {"superscript": "textsuperscript", "subscript": "textsubscript"}
     out: list[str] = []
     for index, (kind, value) in enumerate(spans):
@@ -598,7 +601,7 @@ def _emit_faithful(
                 text = block.text.strip()
                 if not text:
                     continue
-                escaped = escape(text)
+                escaped = escape(forms.marked(block).strip())
                 if block.type in {BlockType.TITLE, BlockType.SECTION}:
                     content = rf"\textbf{{{escaped}}}"
                 elif block.type is BlockType.CAPTION:
@@ -647,6 +650,7 @@ def emit(
     out_dir = Path(out_dir)
     assets_root = Path(assets_dir) if assets_dir is not None else out_dir / "assets"
     warnings: list[str] = []
+    review.annotate(document)
 
     if mode is OutputMode.FAITHFUL:
         parts, assets = _emit_faithful(
@@ -661,8 +665,10 @@ def emit(
             warnings=warnings,
         )
 
-    content = "\n\n".join(part for part in parts if part) + "\n"
+    content, doubts = review.extract("\n\n".join(part for part in parts if part) + "\n")
+    for doubt in doubts:
+        doubt.suggestion = escape(doubt.suggestion) if doubt.suggestion else None
     out_dir.mkdir(parents=True, exist_ok=True)
     tex_path = out_dir / "main.tex"
     tex_path.write_text(content, encoding="utf-8")
-    return EmitResult(tex_path=tex_path, warnings=warnings, assets=assets)
+    return EmitResult(tex_path=tex_path, warnings=warnings, assets=assets, doubts=doubts)

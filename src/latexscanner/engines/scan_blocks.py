@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 from latexscanner.engines import page_layout as pl
+from latexscanner.engines.ocr import Word
 from latexscanner.ir.schema import BBox, Block, BlockSource, BlockType
 
 #: ``box -> (text, score)`` for a single line of text.
@@ -28,7 +30,14 @@ class TextLine:
     bold: bool = False
     #: Font size in points, from the height of its letters.
     size: float = 0.0
+    words: list[Word] = field(default_factory=list)
     handwritten: bool = False
+
+    @property
+    def known_words(self) -> list[Word]:
+        """Its words; with the score of the line when they were not read one by one."""
+
+        return self.words or [Word(text, self.score, self.box) for text in self.text.split()]
 
     @property
     def middle(self) -> float:
@@ -44,6 +53,35 @@ def _agree_on_bold(cells: list[dict[str, Any]]) -> None:
         for cell in body:
             if len(body) > 2 and len(cell["text"]) <= 2:
                 cell["bold"] = bold
+
+
+def place(
+    scan: pl.Scan, box: tuple[float, float, float, float]
+) -> tuple[float, float, float, float]:
+    """Fractions of the original page, before it was straightened, that ``box`` covers."""
+
+    height, width = scan.image.shape[:2]
+    angle = math.radians(scan.angle)
+    x, y = (box[0] + box[2]) / 2 - width / 2, (box[1] + box[3]) / 2 - height / 2
+    x, y = (
+        x * math.cos(angle) - y * math.sin(angle) + width / 2,
+        x * math.sin(angle) + y * math.cos(angle) + height / 2,
+    )
+    half_width, half_height = (box[2] - box[0]) / 2, (box[3] - box[1]) / 2
+    return (
+        round((x - half_width) / width, 4),
+        round((y - half_height) / height, 4),
+        round((x + half_width) / width, 4),
+        round((y + half_height) / height, 4),
+    )
+
+
+def _words(scan: pl.Scan, lines: list[TextLine]) -> list[list[Any]]:
+    return [
+        [word.text, round(word.score, 3), *place(scan, word.box)]
+        for line in lines
+        for word in line.known_words
+    ]
 
 
 class PageBuilder:
@@ -100,6 +138,7 @@ class PageBuilder:
         entry: dict[str, Any] = {
             "width": round((box[2] - box[0]) / self.scan.unit + 4, 1),
             "height": round((box[3] - box[1]) / self.scan.unit + 4, 1),
+            "place": place(self.scan, box),
         }
         if self.assets_dir is not None:
             from PIL import Image
@@ -222,9 +261,9 @@ class PageBuilder:
                     rows[-1].append(line)
                 else:
                     rows.append([line])
-            content["text"] = " ".join(
-                line.text for row in rows for line in sorted(row, key=lambda item: item.box[0])
-            )
+            reading = [line for row in rows for line in sorted(row, key=lambda i: i.box[0])]
+            content["text"] = " ".join(line.text for line in reading)
+            content["words"] = _words(self.scan, reading)
             content["bold"] = all(line.bold for line in printed)
             left = min(line.box[0] for line in printed) - cell.box[0]
             right = cell.box[2] - max(line.box[2] for line in printed)
@@ -242,6 +281,7 @@ class PageBuilder:
                 content["guess"] = guess
         elif written:
             content["text"] = " ".join([content["text"], *(line.text for line in written)]).strip()
+            content["words"] = content.get("words", []) + _words(self.scan, written)
         return content
 
     def add_tables(self) -> None:
@@ -339,7 +379,7 @@ class PageBuilder:
         margin = int(8 * self.scan.unit)
         text, score = self.read((max(0, x0 - margin), y0, x1 + margin, y1))
         if score >= 0.9 and len(text) >= len(line.text):
-            line.text, line.score = text, score
+            line.text, line.score, line.words = text, score, []
 
     def _labels_under(self, rule: pl.Box) -> list[TextLine]:
         unit = self.scan.unit
@@ -391,6 +431,7 @@ class PageBuilder:
                 self._read_again(line)
             entry: dict[str, Any] = {
                 "label": [line.text for line in labels],
+                "words": _words(self.scan, labels),
                 "line": round((rule[2] - rule[0]) / unit, 1),
                 "x": round(rule[0] / unit, 1),
             }

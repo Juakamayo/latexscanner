@@ -11,6 +11,7 @@ from typing import Any
 
 from latexscanner.ir.schema import Block, BlockSource, BlockType, Document
 from latexscanner.latex.escaping import escape
+from latexscanner.review import mark, mark_handwriting, strip
 
 #: Rows above which a table may need to continue on the next page.
 _LONG_TABLE_ROWS = 28
@@ -39,9 +40,12 @@ class Images:
         self.used.append(self.directory / name)
         width = float(entry.get("width", available))
         size = rf"{width:.0f}bp" if width < available else r"\linewidth"
-        if inline:
-            return rf"\manuscrito{{{size}}}{{{self.folder}/{name}}}"
-        return rf"\includegraphics[width={size}]{{{self.folder}/{name}}}"
+        command = (
+            rf"\manuscrito{{{size}}}{{{self.folder}/{name}}}"
+            if inline
+            else rf"\includegraphics[width={size}]{{{self.folder}/{name}}}"
+        )
+        return mark_handwriting(command, entry) if name.startswith("manuscrito") else command
 
 
 def is_scan(document: Document) -> bool:
@@ -124,6 +128,7 @@ def _page_style(document: Document) -> list[str]:
     """Running heads and feet, taking for each place its most repeated text."""
 
     slots: dict[str, Counter[str]] = {}
+    doubtful: dict[str, str] = {}
     for page in document.pages:
         found: dict[str, list[str]] = {}
         for block in page.blocks:
@@ -136,13 +141,18 @@ def _page_style(document: Document) -> list[str]:
             found.setdefault(rf"\fancy{place}[{side}]", []).append(
                 _page_number(text) or escape(text)
             )
+            if not _page_number(text):
+                doubtful.setdefault(escape(text), escape(marked(block).strip()))
         for slot, texts in found.items():
             slots.setdefault(slot, Counter())[r" \\ ".join(texts)] += 1
     if not slots:
         return [r"\pagestyle{empty}"]
-    commands = [
-        rf"{slot}{{\small {texts.most_common(1)[0][0]}}}" for slot, texts in sorted(slots.items())
-    ]
+
+    def with_doubts(texts: Counter[str]) -> str:
+        parts = texts.most_common(1)[0][0].split(r" \\ ")
+        return r" \\ ".join(doubtful.get(part, part) for part in parts)
+
+    commands = [rf"{slot}{{\small {with_doubts(texts)}}}" for slot, texts in sorted(slots.items())]
     return [
         r"\pagestyle{fancy}",
         r"\fancyhf{}",
@@ -260,11 +270,11 @@ def emit_grid(block: Block, images: Images, width: float) -> str:
             )
             span, rowspan = int(cell.get("colspan", above)), int(cell.get("rowspan", 1))
             share = sum(fractions[col : col + span])
-            content = escape(str(cell.get("text", "")))
+            content = escape(mark(str(cell.get("text", "")), cell.get("doubts", [])))
             if content and cell.get("bold"):
                 content = rf"\textbf{{{content}}}"
             room = share * width - 13
-            text_lines = max(text_lines, 1 + int(len(content) * 5 / max(room, 5)))
+            text_lines = max(text_lines, 1 + int(len(strip(content)) * 5 / max(room, 5)))
             tall = float(cell.get("height", 0)) > 1.4 * usual
             picture = images.include(cell, room, inline=not tall)
             if picture and tall:
@@ -317,7 +327,8 @@ def emit_signatures(block: Block, images: Images, width: float) -> str:
     parts: list[str] = []
     for entry in entries:
         picture = images.include(entry, 0.9 * share * width)
-        label = r" \\ ".join(escape(str(line)) for line in entry["label"])
+        lines = mark("\n".join(entry["label"]), entry.get("doubts", [])).split("\n")
+        label = r" \\ ".join(escape(line) for line in lines)
         parts.append(
             "\n".join(
                 [
@@ -349,16 +360,22 @@ def emit_image(block: Block, images: Images, width: float) -> str:
     return f"{_note(block.data)}\\begin{{{align}}}\n{picture}\n\\end{{{align}}}"
 
 
+def marked(block: Block) -> str:
+    """Text of the block, with the words that may be wrong marked."""
+
+    return mark(block.text, block.data.get("doubts", []))
+
+
 def emit_title(block: Block) -> str:
     start = {None: r"\raggedright", "right": r"\raggedleft"}.get(
         block.style.alignment, r"\centering"
     )
-    return rf"{{{start}\Large\bfseries {escape(block.text)}\par}}"
+    return rf"{{{start}\Large\bfseries {escape(marked(block))}\par}}"
 
 
 def emit_paragraph(block: Block, content: str) -> str:
     if "\n" in block.text.strip():
-        content = " \\\\\n".join(escape(line) for line in block.text.strip().splitlines())
+        content = " \\\\\n".join(escape(line) for line in marked(block).strip().split("\n"))
     if block.style.bold:
         content = rf"\textbf{{{content}}}"
     command = {"center": r"\centering", "right": r"\raggedleft"}.get(block.style.alignment or "")
@@ -386,6 +403,7 @@ __all__ = [
     "has_grid",
     "is_grid",
     "is_scan",
+    "marked",
     "preamble_lines",
     "table_lines",
     "text_width",
