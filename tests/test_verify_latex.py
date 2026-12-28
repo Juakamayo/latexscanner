@@ -139,3 +139,15 @@ def test_tex_pdf_round_trip(warmed_cache: Path, tmp_path: Path) -> None:
     assert r"\section*{1 Introduction}" in tex
     assert r"x_{1} + y^{2} = \alpha z \tag{1}" in tex
     assert verify_tex(result.tex_path, offline=True, tectonic_path=TECTONIC).ok
+
+
+@pytest.mark.parametrize("mode", list(OutputMode))
+def test_display_math_compiles_offline(
+    warmed_cache: Path, tmp_path: Path, mode: OutputMode
+) -> None:
+    """Roots, integrals and limits need fonts that simple formulas do not use."""
+
+    del warmed_cache
+    source = Path(__file__).parent / "data" / "formulas-pdftex.pdf"
+    tex_path = emit(extract(source), tmp_path, mode).tex_path
+    assert verify_tex(tex_path, offline=True, tectonic_path=TECTONIC).ok

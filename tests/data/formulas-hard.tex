@@ -1,0 +1,27 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage{amsmath,booktabs}
+\begin{document}
+Plain words here with an inline fraction $\frac{a}{b}$ and also $\sum_{i=1}^n x_i$ inside of the running paragraph text, then more words follow after it.
+\[ \sum_{i=1}^{n}\sum_{j=1}^{m} a_{ij} x_i^2 = \int_{-\infty}^{\infty} e^{-x^2}\,dx \]
+Some words between the equations keep them apart from each other.
+\[ y = \sqrt[3]{x+1} \]
+Some words between the equations keep them apart from each other.
+\[ z = x^{\frac{1}{2}} + 1 \]
+Some words between the equations keep them apart from each other.
+\[ A = \begin{pmatrix} 1 & 2 \\ 3 & 4 \end{pmatrix} \]
+Some words between the equations keep them apart from each other.
+\[ |x| = \begin{cases} x & x \geq 0 \\ -x & x < 0 \end{cases} \]
+Some words between the equations keep them apart from each other.
+\begin{align} a &= \frac{b}{c} + 1 \\ d &= \frac{e}{f} - 2 \end{align}
+Some words between the equations keep them apart from each other.
+\[ \bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i, \qquad \sigma^2 = \frac{\sum_{i=1}^{n}(x_i-\mu)^2}{n-1} \]
+Some words between the equations keep them apart from each other.
+\[ \sin^2\theta + \cos^2\theta = 1 \]
+Some \underline{short} words between.
+
+\noindent\underline{Title}\\ word
+
+\begin{center}\begin{tabular}{lr}\toprule a & b \\ \midrule 1 & 2 \\ 3 & 4\\ \bottomrule\end{tabular}\end{center}
+\begin{center}\begin{tabular}{c}x \\ \hline 1 \end{tabular}\end{center}
+Final words here.\footnote{A note.}
+\end{document}

@@ -17,8 +17,17 @@ from latexscanner.verify.compiler import (
 )
 
 #: Bumped whenever the warm-up templates change so stale caches are detected.
-CACHE_WARM_VERSION = 3
+CACHE_WARM_VERSION = 4
 _WARM_MANIFEST = ".warm-manifest.json"
+
+#: Formula touching every math font family (letters, symbols, large symbols) in the
+#: text, script and nested script sizes. Each size is a separate file in the cache.
+_WARM_MATH = (
+    r"\displaystyle \mathrm{E} = \alpha\Gamma \pm \infty - \bar{x}"
+    r" + \sum_{i\to\infty}^{n-x_{i-1}^{2}} \frac{a_i - 1}{1 + \frac{1-x^{2-x}}{b}}"
+    r" + \sqrt[3]{x - \sqrt{\frac{a}{b}}} + \int_0^1 \left(\left[\left\{\prod_{k=1}^{n} \frac{1}{x}"
+    r" \right\}\right]\right)^{2} \leq \lim_{x\to 0} \ell, \forall x \in \emptyset"
+)
 
 #: Template exercising the packages of the hybrid and semantic modes and every Babel
 #: language returned by ``detect_language``.
@@ -54,7 +63,7 @@ Texto en \textbf{negrita}, \textit{cursiva} y \texttt{monoespaciada}.
   \item Dos
 \end{itemize}
 \begin{equation}
-  E = mc^2 + \sum_{i=1}^{n} \frac{a_i}{b_i}
+  @MATH@ \tag{1}
 \end{equation}
 \begin{table}[htbp]
   \centering
@@ -71,7 +80,7 @@ Texto en \textbf{negrita}, \textit{cursiva} y \texttt{monoespaciada}.
 \href{https://example.invalid}{enlace}
 \null\clearpage
 \end{document}
-"""
+""".replace("@MATH@", _WARM_MATH)
 
 #: Preamble of the faithful mode. It keeps the original font sizes, and each optical
 #: size of Latin Modern and Computer Modern is a separate file in the cache.
@@ -97,7 +106,7 @@ WARM_FAITHFUL_TEMPLATE = r"""\documentclass{article}
 \pagestyle{empty}
 \newcommand{\sample}[1]{\fontsize{#1bp}{#1bp}\selectfont
   Texto \textbf{negrita} \textit{cursiva}
-  $\displaystyle \text{E} = mc^2 + \sum_{i=1}^{n} \frac{a_i}{b_i}$\par}
+  $@MATH@$ $\text{E}$\par}
 \begin{document}
 \begin{textblock}{900}(50,50)
 \sample{5}\sample{6}\sample{7}\sample{8}\sample{9}\sample{10}\sample{11}
@@ -105,7 +114,7 @@ WARM_FAITHFUL_TEMPLATE = r"""\documentclass{article}
 \end{textblock}
 \null\clearpage
 \end{document}
-"""
+""".replace("@MATH@", _WARM_MATH)
 
 #: Plain article using default Computer Modern fonts (for arbitrary user .tex files).
 WARM_PLAIN_TEMPLATE = r"""\documentclass{article}
@@ -122,10 +131,10 @@ Texto de ejemplo con lista, \textbf{negrita} y \textit{cursiva}.
   \item Dos
 \end{itemize}
 \begin{equation}
-  E = mc^2 + \sum_{i=1}^{n} \frac{a_i}{b_i}
+  @MATH@ \tag{1}
 \end{equation}
 \end{document}
-"""
+""".replace("@MATH@", _WARM_MATH)
 
 _WARM_TEMPLATES = {
     "warm.tex": WARM_TEMPLATE,

@@ -16,7 +16,14 @@ import pdfplumber
 
 from latexscanner.errors import ProcessingCancelledError, UnsupportedDocumentError
 from latexscanner.ingest.classify import detect_doc_type, detect_language, is_digital
-from latexscanner.ingest.math_text import WORD_GAP, Glyph, formula_latex, join_glyphs
+from latexscanner.ingest.math_text import (
+    WORD_GAP,
+    Glyph,
+    Rule,
+    decode_symbol,
+    formula_latex,
+    join_glyphs,
+)
 from latexscanner.ir.reading_order import layout_order
 from latexscanner.ir.schema import (
     BBox,
@@ -40,6 +47,7 @@ _DATE_RE = re.compile(
     r"\b(1[89]|20)\d{2}\b.*|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b",
 )
 _MATH_FONT_MARKERS = ("cmmi", "cmsy", "cmex", "msbm", "symbol", "mtmi", "mtsy", "stix", "math")
+_RELATIONS = ("=", "<", ">", r"\leq", r"\geq", r"\approx", r"\sim", r"\equiv")
 _MATH_SYMBOLS = "=+-*/^_()∑∫√≤≥≠≈∞"
 
 
@@ -57,6 +65,10 @@ class _Line:
     glyphs: list[Glyph] = field(default_factory=list)
     #: Printed number of a display equation, e.g. ``2.1``.
     equation_number: str | None = None
+    #: LaTeX of a formula rebuilt from several rows (fractions, limits...).
+    latex: str | None = None
+    #: Row of a formula that was not understood as a whole.
+    partial_formula: bool = False
 
     @property
     def bbox(self) -> BBox:
@@ -69,15 +81,21 @@ def _to_chars(raw: list[dict[str, Any]]) -> list[Glyph]:
         text = item.get("text") or ""
         if not text:
             continue
+        fontname = str(item.get("fontname") or "")
+        matrix = item.get("matrix")
+        baseline = None
+        if matrix and not matrix[1] and not matrix[2] and item.get("y1") is not None:
+            baseline = float(item["top"]) + float(item["y1"]) - float(matrix[5])
         chars.append(
             Glyph(
-                text=text,
+                text=decode_symbol(text, fontname),
                 x0=float(item["x0"]),
                 x1=float(item["x1"]),
                 top=float(item["top"]),
                 bottom=float(item["bottom"]),
                 size=float(item["size"]),
-                fontname=str(item.get("fontname") or ""),
+                fontname=fontname,
+                baseline=baseline,
             )
         )
     return chars
@@ -141,6 +159,8 @@ def _group_lines(chars: list[Glyph]) -> list[_Line]:
 def _looks_like_formula(line: _Line, page_width: float) -> bool:
     """Heuristic for a display formula in a born-digital PDF."""
 
+    if line.latex:
+        return True
     text = line.text.strip()
     if not text or len(text) > 120:
         return False
@@ -158,6 +178,138 @@ def _looks_like_formula(line: _Line, page_width: float) -> bool:
         return False
     center = (line.x0 + line.x1) / 2.0
     return abs(center - page_width / 2.0) <= page_width * 0.18
+
+
+def _horizontal_rules(page: Any, tables: list[tuple[float, float, float, float]]) -> list[Rule]:
+    """Short thin strokes outside tables: candidates to fraction bars and roots."""
+
+    rules: list[Rule] = []
+    for item in [*(page.lines or []), *(page.rects or [])]:
+        x0, x1 = float(item["x0"]), float(item["x1"])
+        top, bottom = float(item["top"]), float(item["bottom"])
+        y = (top + bottom) / 2
+        if (
+            bottom - top <= 1.5
+            and 2 <= x1 - x0 <= float(page.width) * 0.7
+            and not any(t[0] <= x0 and x1 <= t[2] and t[1] - 1 <= y <= t[3] + 1 for t in tables)
+        ):
+            rules.append(Rule(x0, x1, y))
+    return rules
+
+
+def _vertical_extent(line: _Line) -> tuple[float, float]:
+    """Top and bottom counting large symbols, whose boxes in the PDF are too short."""
+
+    return (
+        min(glyph.base if glyph.is_extension else glyph.top for glyph in line.glyphs),
+        max(
+            glyph.base + 1.4 * glyph.size if glyph.is_extension else glyph.bottom
+            for glyph in line.glyphs
+        ),
+    )
+
+
+def _is_prose(line: _Line) -> bool:
+    return len(re.findall(r"[^\W\d_]{3,}", line.text)) >= 3
+
+
+def _formula_line(glyphs: list[Glyph], rules: list[Rule]) -> _Line | None:
+    latex = formula_latex(glyphs, rules)
+    if latex is None:
+        return None
+    line = _line_from_chars(sorted(glyphs, key=lambda glyph: glyph.x0))
+    line.text = line.latex = latex
+    line.size = max(glyph.size for glyph in glyphs)
+    line.top, line.bottom = _vertical_extent(line)
+    return line
+
+
+def _formula_rows(glyphs: list[Glyph], rules: list[Rule]) -> list[_Line] | None:
+    """One formula, or one per row when several aligned equations are stacked."""
+
+    whole = _formula_line(glyphs, rules)
+    if whole is not None:
+        return [whole]
+
+    # A fraction bar keeps its numerator and denominator in the same row.
+    size = max(glyph.size for glyph in glyphs)
+    spans = [(rule.y - 0.6 * size, rule.y + 0.6 * size) for rule in rules]
+    spans += [(glyph.base - 0.7 * glyph.size, glyph.base) for glyph in glyphs]
+    rows: list[list[float]] = []
+    for top, bottom in sorted(spans):
+        if rows and top <= rows[-1][1]:
+            rows[-1][1] = max(rows[-1][1], bottom)
+        else:
+            rows.append([top, bottom])
+    if len(rows) < 2:
+        return None
+    formulas: list[_Line] = []
+    for top, bottom in rows:
+        line = _formula_line(
+            [glyph for glyph in glyphs if top <= glyph.base <= bottom],
+            [rule for rule in rules if top <= rule.y <= bottom],
+        )
+        if line is None or not any(sign in line.text for sign in _RELATIONS):
+            return None
+        formulas.append(line)
+    return formulas
+
+
+def _join_display_math(lines: list[_Line], rules: list[Rule]) -> list[_Line]:
+    """Replace the rows of each two-dimensional formula by a single line.
+
+    Regions grow from a fraction bar, a root or a large symbol. When the result
+    is not fully understood the original rows are kept.
+    """
+
+    seeds: list[tuple[float, float, float, float]] = [
+        (rule.x0, rule.x1, rule.y - 3, rule.y + 3) for rule in rules
+    ]
+    for line in lines:
+        if any(glyph.is_extension for glyph in line.glyphs):
+            seeds.append((line.x0, line.x1, *_vertical_extent(line)))
+
+    for x0, x1, top, bottom in seeds:
+        members: list[_Line] = []
+        inline = False
+        grown = True
+        while grown and not inline:
+            grown = False
+            for line in lines:
+                if line.latex or any(line is member for member in members):
+                    continue
+                line_top, line_bottom = _vertical_extent(line)
+                margin = 0.25 * line.size
+                if (
+                    line_top > bottom + margin
+                    or line_bottom < top - margin
+                    or line.x0 > x1 + 2 * line.size
+                    or line.x1 < x0 - 2 * line.size
+                ):
+                    continue
+                if _is_prose(line):
+                    # A formula inside a paragraph: leave the text alone.
+                    middle = (line.top + line.bottom) / 2
+                    if top <= middle <= bottom:
+                        inline = True
+                        break
+                    continue
+                members.append(line)
+                x0, x1 = min(x0, line.x0), max(x1, line.x1)
+                top, bottom = min(top, line_top), max(bottom, line_bottom)
+                grown = True
+        if inline or not members:
+            continue
+        glyphs = [glyph for member in members for glyph in member.glyphs]
+        inner = [rule for rule in rules if x0 <= rule.x0 < x1 and top <= rule.y <= bottom]
+        formulas = _formula_rows(glyphs, inner)
+        if formulas is None:
+            for member in members:
+                member.partial_formula = True
+            continue
+        lines = [line for line in lines if not any(line is member for member in members)]
+        lines.extend(formulas)
+    return sorted(lines, key=lambda line: (line.top, line.x0))
 
 
 def _attach_equation_numbers(lines: list[_Line], page_width: float) -> list[_Line]:
@@ -400,7 +552,8 @@ def _extract_page(page: Any, index: int) -> tuple[Page, int]:
     tables, table_bboxes = _extract_tables(page, width, height)
     figures = _extract_figures(page, index, width, height)
     remaining = [char for char in _to_chars(raw_chars) if not _inside_table(char, table_bboxes)]
-    lines = _attach_equation_numbers(_group_lines(remaining), width)
+    rows = _join_display_math(_group_lines(remaining), _horizontal_rules(page, table_bboxes))
+    lines = _attach_equation_numbers(rows, width)
 
     items: list[_Line | Block] = [*lines, *tables, *figures]
     ordered = layout_order(items, lambda item: item.bbox)
@@ -447,7 +600,9 @@ def _extract_page(page: Any, index: int) -> tuple[Page, int]:
         )
         data: dict[str, Any] = {}
         if block_type is BlockType.FORMULA:
-            latex = formula_latex(item.glyphs)
+            latex = item.latex
+            if latex is None and not item.partial_formula:
+                latex = formula_latex(item.glyphs)
             if latex:
                 data["latex"] = latex
             if item.equation_number:
