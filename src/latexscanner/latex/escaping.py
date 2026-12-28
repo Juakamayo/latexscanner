@@ -40,7 +40,7 @@ _WHITESPACE = re.compile(r"[ \t\r\n]+")
 def _pair_quotes(text: str) -> str:
     """Curl straight double quotes: Babel gives ``"`` another meaning in Spanish."""
 
-    return re.sub(r'(^|[\s(\[\u00bf\u00a1\u2014-])"(?=\S)', "\\1\u201c", text).replace(
+    return re.sub(r'(^|[\s(\[\u00bf\u00a1\u2014\ue101-])"(?=\S)', "\\1\u201c", text).replace(
         '"', "\u201d"
     )
 

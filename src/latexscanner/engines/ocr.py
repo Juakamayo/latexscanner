@@ -9,7 +9,7 @@ headings and list items are inferred geometrically.
 from __future__ import annotations
 
 import importlib.util
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from itertools import pairwise
 from pathlib import Path
 from typing import Any
@@ -75,6 +75,15 @@ def _estimate_size(text: str, width: float) -> float:
 
 
 @dataclass
+class Word:
+    """A word as it was read, with its place in the units of its line."""
+
+    text: str
+    score: float
+    box: tuple[float, float, float, float]
+
+
+@dataclass
 class _Line:
     text: str
     score: float
@@ -87,6 +96,7 @@ class _Line:
     measured: float = 0.0
     #: Free space up to the right edge of its column.
     room: float = 0.0
+    words: list[Word] = field(default_factory=list)
 
     @property
     def height(self) -> float:
@@ -129,6 +139,26 @@ class _Group:
         return max(self.x1 - self.x0, 1.0)
 
 
+def _words_of(text: str, pieces: Any, scale: float) -> list[Word]:
+    """Score of each word of ``text``: that of its worst piece."""
+
+    remaining = list(pieces or [])
+    words: list[Word] = []
+    for token in text.split():
+        length = 0
+        used: list[Any] = []
+        while remaining and length < len(token):
+            used.append(remaining.pop(0))
+            length += len("".join(str(used[-1][0]).split()))
+        points = [point for piece in used for point in piece[2]]
+        if length != len(token) or not points:
+            return []
+        xs, ys = [float(p[0]) * scale for p in points], [float(p[1]) * scale for p in points]
+        score = min(float(piece[1]) for piece in used)
+        words.append(Word(token, score, (min(xs), min(ys), max(xs), max(ys))))
+    return words
+
+
 def lines_from_result(result: Any, scale: float) -> list[_Line]:
     """Convert a RapidOCR result into point-space lines sorted top-down."""
 
@@ -138,8 +168,9 @@ def lines_from_result(result: Any, scale: float) -> list[_Line]:
     if texts is None or boxes is None or scores is None:
         return []
 
+    pieces = getattr(result, "word_results", None) or [()] * len(texts)
     lines: list[_Line] = []
-    for text, box, score in zip(texts, boxes, scores, strict=False):
+    for text, box, score, parts in zip(texts, boxes, scores, pieces, strict=False):
         cleaned = " ".join(str(text).split())
         if not cleaned:
             continue
@@ -153,6 +184,7 @@ def lines_from_result(result: Any, scale: float) -> list[_Line]:
                 y0=min(ys) * scale,
                 x1=max(xs) * scale,
                 y1=max(ys) * scale,
+                words=_words_of(cleaned, parts, scale),
             )
         )
     lines.sort(key=lambda line: (line.y0, line.x0))
@@ -198,6 +230,22 @@ def _join(previous: str, following: str) -> str:
     if previous.endswith("-") and not previous.endswith("--") and following[:1].islower():
         return previous[:-1] + following
     return previous + " " + following
+
+
+def _group_words(group: _Group) -> list[list[Any]]:
+    """Words of the paragraph; those split by a hyphen are joined, as in its text."""
+
+    words: list[list[Any]] = []
+    end = ""
+    for line in group.lines:
+        current = [[word.text, round(word.score, 3), *word.box] for word in line.words]
+        if words and current and _join(end, line.text) != f"{end} {line.text}":
+            first = current.pop(0)
+            words[-1][0] = words[-1][0][:-1] + first[0]
+            words[-1][1] = min(words[-1][1], first[1])
+        words += current
+        end = line.text
+    return words
 
 
 def group_lines(lines: list[_Line]) -> list[_Group]:
@@ -321,6 +369,7 @@ def _build_blocks(groups: list[_Group], page_index: int, page_height: float) -> 
                 confidence=max(0.0, min(1.0, group.score)),
                 reading_order=order,
                 source=BlockSource.OCR,
+                data={"words": words} if (words := _group_words(group)) else {},
             )
         )
     return blocks
@@ -339,12 +388,12 @@ def _page_blocks(
     import numpy as np
 
     from latexscanner.engines import page_layout as pl
-    from latexscanner.engines.scan_blocks import PageBuilder, TextLine
+    from latexscanner.engines.scan_blocks import PageBuilder, TextLine, place
 
     scan = pl.analyze(image, unit)
     lines = [
-        TextLine(line.text, line.score, (line.x0, line.y0, line.x1, line.y1))
-        for line in lines_from_result(engine(scan.image), 1.0)
+        TextLine(line.text, line.score, (line.x0, line.y0, line.x1, line.y1), words=line.words)
+        for line in lines_from_result(engine(scan.image, return_word_box=True), 1.0)
     ]
     sharp_page: list[tuple[Any, float]] = []
 
@@ -385,6 +434,7 @@ def _page_blocks(
             line.box[3] / unit,
             line.bold,
             line.size,
+            words=[Word(w.text, w.score, place(scan, w.box)) for w in line.known_words],
         )
         for line in builder.lines
     ]

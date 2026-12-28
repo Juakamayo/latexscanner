@@ -27,8 +27,16 @@ The desktop installers also redistribute, unmodified:
 - CPython (PSF-2.0) and the PyInstaller bootloader (GPL-2.0 with an exception
   that allows distributing the bundled application under any license)
 
-- Tauri (MIT/Apache-2.0) and React (MIT); the AppImage also bundles WebKitGTK
+- Tauri (MIT/Apache-2.0), React (MIT) and CodeMirror (MIT); the AppImage also
+  bundles WebKitGTK
   and GTK (LGPL-2.1)
 
 The full license texts of the Python packages are installed next to the engine
 in THIRD_PARTY_LICENSES.txt.
+
+The word lists in src/latexscanner/data (words-es.txt.gz, words-en.txt.gz) are
+a reduced and reformatted version of the frequency data of wordfreq, by Robyn
+Speer, https://github.com/rspeer/wordfreq, licensed under CC BY-SA 4.0,
+https://creativecommons.org/licenses/by-sa/4.0/. The derived lists keep that
+license. Among its sources are Wikipedia, OpenSubtitles, SUBTLEX, Google Books
+Ngrams, the Leeds Internet Corpus and ParaCrawl.
