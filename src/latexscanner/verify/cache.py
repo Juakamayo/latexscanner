@@ -17,7 +17,7 @@ from latexscanner.verify.compiler import (
 )
 
 #: Bumped whenever the warm-up templates change so stale caches are detected.
-CACHE_WARM_VERSION = 4
+CACHE_WARM_VERSION = 5
 _WARM_MANIFEST = ".warm-manifest.json"
 
 #: Formula touching every math font family (letters, symbols, large symbols) in the
@@ -136,7 +136,54 @@ Texto de ejemplo con lista, \textbf{negrita} y \textit{cursiva}.
 \end{document}
 """.replace("@MATH@", _WARM_MATH)
 
+#: Scanned documents: ruled tables, running heads and a class size like the original.
+WARM_SCAN_TEMPLATE = r"""\documentclass[@SIZE@pt,letterpaper]{article}
+\usepackage{iftex}
+\ifPDFTeX
+  \usepackage[utf8]{inputenc}
+  \usepackage[T1]{fontenc}
+  \usepackage{lmodern}
+\else
+  \usepackage{fontspec}
+\fi
+\usepackage[english,spanish]{babel}
+\usepackage{graphicx}
+\usepackage[margin=60bp,headheight=26pt]{geometry}
+\usepackage{fancyhdr}
+\usepackage{array}
+\usepackage{multirow}
+\usepackage{longtable}
+\usepackage[hidelinks]{hyperref}
+\pagestyle{fancy}
+\fancyhf{}
+\fancyfoot[L]{\small Pie \textbf{negrita}}
+\fancyfoot[R]{\small Página \thepage\ de \pageref*{LastPage}}
+\begin{document}
+{\centering\Large\bfseries Calentamiento\par}
+\section*{Sección}
+\subsection*{Subsección}
+\subsubsection*{Apartado}
+\textbf{Negrita}, \textit{cursiva}
+\begin{itemize}
+  \item Uno
+\end{itemize}
+\begin{enumerate}
+  \item Uno
+\end{enumerate}
+\begin{longtable}{|m{40pt}|m{40pt}|}
+  \hline
+  \multirow{2}{=}{\textbf{N° 1}} & 2 \\ \cline{2-2}
+  & \multicolumn{1}{c|}{3} \\ \hline
+\end{longtable}
+\label{LastPage}
+\end{document}
+"""
+
 _WARM_TEMPLATES = {
+    **{
+        f"warm-scan-{size}.tex": WARM_SCAN_TEMPLATE.replace("@SIZE@", size)
+        for size in ("10", "11", "12")
+    },
     "warm.tex": WARM_TEMPLATE,
     "warm-faithful.tex": WARM_FAITHFUL_TEMPLATE,
     "warm-plain.tex": WARM_PLAIN_TEMPLATE,

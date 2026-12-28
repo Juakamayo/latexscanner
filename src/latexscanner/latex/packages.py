@@ -6,6 +6,14 @@ from collections.abc import Sequence
 
 from latexscanner.ir.schema import BlockType, Document
 from latexscanner.latex.escaping import escape
+from latexscanner.latex.forms import (
+    document_class,
+    has_grid,
+    is_grid,
+    is_scan,
+    preamble_lines,
+    table_lines,
+)
 
 
 def required_packages(document: Document, *, faithful: bool = False) -> list[str]:
@@ -15,7 +23,9 @@ def required_packages(document: Document, *, faithful: bool = False) -> list[str
         packages.append("graphicx")
     if BlockType.FORMULA in types:
         packages.append("amsmath")
-    if BlockType.TABLE in types:
+    if has_grid(document) and "graphicx" not in packages:
+        packages.append("graphicx")
+    if any(b.type is BlockType.TABLE and not is_grid(b) for p in document.pages for b in p.blocks):
         packages.extend(["booktabs", "array", "tabularx"])
     if faithful:
         packages.extend(["geometry", "textpos"])
@@ -65,6 +75,7 @@ def build_preamble(
             if package in {"geometry", "textpos"}:
                 continue
             lines.append(rf"\usepackage{{{package}}}")
+        lines.extend(table_lines(document))
         lines.extend(
             [
                 r"\usepackage[hidelinks]{hyperref}",
@@ -76,8 +87,9 @@ def build_preamble(
         )
         return "\n".join(lines)
 
+    scan = is_scan(document)
     lines = [
-        r"\documentclass[11pt,a4paper]{article}",
+        document_class(document) if scan else r"\documentclass[11pt,a4paper]{article}",
         "",
         *_font_lines(),
         rf"\usepackage[{language}]{{babel}}",
@@ -86,12 +98,9 @@ def build_preamble(
     for package in required_packages(document):
         lines.append(rf"\usepackage{{{package}}}")
 
-    lines.extend(
-        [
-            r"\usepackage[hidelinks]{hyperref}",
-            "",
-        ]
-    )
+    if scan:
+        lines.extend(preamble_lines(document))
+    lines.extend([r"\usepackage[hidelinks]{hyperref}", ""])
 
     if with_title:
         lines.append(rf"\title{{{escape(title or '')}}}")

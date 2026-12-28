@@ -21,7 +21,8 @@ from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
 
-from latexscanner.ir.schema import BBox, Block, BlockType, Document, Page
+from latexscanner.ir.schema import BBox, Block, BlockSource, BlockType, Document, Page
+from latexscanner.latex import forms
 from latexscanner.latex.escaping import escape, strip_bullet
 from latexscanner.latex.packages import build_preamble
 from latexscanner.preprocess.render import (
@@ -58,7 +59,10 @@ def _emit_heading(block: Block) -> str:
     command = _section_command(block.level)
     # A heading that already carries its number must not be numbered again.
     star = "*" if _NUMBERED_HEADING.match(block.text.strip()) else ""
-    return f"\\{command}{star}{{{escape(block.text)}}}"
+    text = escape(block.text)
+    if block.style.alignment == "center" and block.source is BlockSource.OCR:
+        return f"\\{command}{star or f'[{{{text}}}]'}{{\\centering {text}}}"
+    return f"\\{command}{star}{{{text}}}"
 
 
 def _emit_text(block: Block, *, bullet: bool = False) -> str:
@@ -376,6 +380,21 @@ def _emit_figure(
     return "\n".join(lines), image
 
 
+_RULE = r"\noindent\rule{\linewidth}{0.4pt}"
+
+
+def _emit_scanned(block: Block, images: forms.Images, width: float) -> str:
+    """LaTeX of the elements that only the analysis of a scan produces."""
+
+    if forms.is_grid(block):
+        return forms.emit_grid(block, images, width)
+    if "signatures" in block.data:
+        return forms.emit_signatures(block, images, width)
+    if block.data.get("inline"):
+        return forms.emit_image(block, images, width)
+    return ""
+
+
 def _emit_structured(
     document: Document,
     mode: OutputMode,
@@ -404,7 +423,14 @@ def _emit_structured(
     if not authors and document.metadata.author:
         authors = [document.metadata.author]
     date = " ".join(block.text for block in title_block if block.data["role"] == "date")
-    with_title = bool(title or authors)
+    scan = forms.is_scan(document)
+    # A form or a letter has a heading, not the cover of an article.
+    with_title = bool(title or authors) and not (scan and not authors)
+    images = forms.Images(assets_dir, _relative_latex_path(assets_dir, out_dir))
+    width = forms.text_width(document) if scan else 0.0
+    levels = sorted(
+        {b.level or 1 for p in document.pages for b in p.blocks if b.type is BlockType.SECTION}
+    )
 
     body: list[str] = []
     assets: list[Path] = []
@@ -422,6 +448,12 @@ def _emit_structured(
         for block in page_blocks:
             if block.type in _SKIPPED:
                 continue
+            if block is first_title and scan and not with_title:
+                flush_list()
+                body.append(forms.emit_title(block))
+                if block.data.get("rule_below"):
+                    body.append(_RULE)
+                continue
             if block is first_title or any(block is item for item in title_block):
                 continue
             if block.type is BlockType.CAPTION and block.id in consumed:
@@ -431,7 +463,10 @@ def _emit_structured(
                 continue
             flush_list()
 
-            if block.type is BlockType.TABLE:
+            special = _emit_scanned(block, images, width)
+            if special:
+                body.append(special)
+            elif block.type is BlockType.TABLE:
                 emitted = _emit_table(block, attached.get(block.id, []), mode, warnings)
                 if emitted:
                     body.append(emitted)
@@ -458,14 +493,26 @@ def _emit_structured(
                     body.append(emitted_formula)
             elif block.type in {BlockType.TITLE, BlockType.SECTION}:
                 if block.text.strip():
+                    if scan and block.type is BlockType.SECTION:
+                        level = levels.index(block.level or 1) + 1
+                        block = block.model_copy(update={"level": level})
                     body.append(_emit_heading(block))
             elif block.text.strip():
                 if block.type is BlockType.CAPTION:
                     body.append(rf"\textit{{{escape(block.text)}}}")
                 else:
-                    body.append(_emit_text(block))
+                    text = _emit_text(block)
+                    body.append(forms.emit_paragraph(block, text) if scan else text)
+            if scan and block.data.get("rule_below"):
+                body.append(_RULE)
 
     flush_list()
+    assets.extend(images.used)
+    if written := forms.handwriting_count(document):
+        warnings.append(
+            f"{written} textos manuscritos se conservaron como imagen: su lectura automática "
+            "no es fiable y queda solo como comentario en el .tex."
+        )
     preamble = build_preamble(
         document, title=title, authors=authors, date=date, with_title=with_title
     )
@@ -473,6 +520,8 @@ def _emit_structured(
     if with_title:
         parts.append(r"\maketitle")
     parts.extend(body)
+    if r"\pageref*{LastPage}" in preamble:
+        parts.append(r"\label{LastPage}")
     parts.append(r"\end{document}")
     return parts, assets
 
@@ -506,6 +555,7 @@ def _emit_faithful(
     body: list[str] = []
     assets: list[Path] = []
     figure_counter = 0
+    images = forms.Images(assets_dir, _relative_latex_path(assets_dir, out_dir))
 
     for page_index, page in enumerate(document.pages):
         if page.width <= 0 or page.height <= 0:
@@ -515,7 +565,10 @@ def _emit_faithful(
             bbox = block.bbox
             if bbox is None or bbox.width <= 0 or bbox.height <= 0:
                 continue
-            if block.type is BlockType.TABLE:
+            special = _emit_scanned(block, images, bbox.width)
+            if special:
+                content = special
+            elif block.type is BlockType.TABLE:
                 body_rows = _table_rows(block)
                 content = _table_body(body_rows)
                 if not content and block.text.strip():
@@ -563,6 +616,10 @@ def _emit_faithful(
             if block.type not in _SPECIAL_TYPES:
                 size = _estimate_font_size(block)
                 leading = max(size * 1.2, size + 1.0)
+                if block.source is BlockSource.OCR and bbox.height < 1.8 * size:
+                    # The size read from a scan is approximate: never wrap a single line.
+                    place = {"center": "c", "right": "r"}.get(block.style.alignment or "", "l")
+                    content = rf"\makebox[\linewidth][{place}]{{{content}}}"
                 content = rf"\fontsize{{{size:.1f}bp}}{{{leading:.1f}bp}}\selectfont {content}"
             body.append(
                 f"\\begin{{textblock}}{{{width_grid}}}({x_grid},{y_grid})\n"
@@ -572,6 +629,7 @@ def _emit_faithful(
         if page_index < len(document.pages) - 1:
             body.append(r"\null\clearpage")
 
+    assets.extend(images.used)
     preamble = build_preamble(document, title=None, with_title=False, faithful=True)
     parts = [preamble, r"\begin{document}", *body, r"\end{document}"]
     return parts, assets

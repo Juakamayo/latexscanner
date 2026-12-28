@@ -75,7 +75,7 @@ def test_ocr_output_emits_tex(text_image: Path, tmp_path: Path) -> None:
     document = _parse(text_image)
     result = emit(document, tmp_path / "out", OutputMode.HYBRID)
     tex = result.tex_path.read_text(encoding="utf-8")
-    assert r"\title{Factura de Servicios 2026}" in tex
+    assert r"\Large\bfseries Factura de Servicios 2026\par" in tex
     assert r"\begin{itemize}" in tex
     assert r"Núñez \& Asociados" in tex
 

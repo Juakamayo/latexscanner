@@ -43,3 +43,7 @@ def test_escape_collapses_whitespace() -> None:
 )
 def test_strip_bullet(raw: str, expected: tuple[str, bool]) -> None:
     assert strip_bullet(raw) == expected
+
+
+def test_straight_quotes_become_a_pair() -> None:
+    assert escape('Proyecto "Los Álamos" y ("otro")') == "Proyecto ``Los Álamos'' y (``otro'')"

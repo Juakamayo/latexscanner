@@ -49,7 +49,7 @@ Entrada (PDF / PNG / JPG / TIFF / BMP / WebP)
 |---|---|---|---|
 | `digital` | PDF con capa de texto en ≥80 % de páginas y ≥80 caracteres de media | Ninguno | Texto exacto, fuentes y tamaños reales |
 | `docling` | PDF escaneado/mixto o imagen, si Docling está instalado y hay modelos locales | `<models_dir>/docling` (~730 MB) | Layout, títulos, secciones, listas, tablas (markdown + HTML) y figuras recortadas |
-| `ocr` | PDF escaneado/mixto o imagen, si Docling no está disponible y RapidOCR sí | Incluidos en el wheel de RapidOCR | Líneas OCR agrupadas en párrafos; título/secciones/listas por heurística de tamaño y marcadores |
+| `ocr` | PDF escaneado/mixto o imagen, si Docling no está disponible y RapidOCR sí | Incluidos en el wheel de RapidOCR | Página enderezada; tablas con sus líneas, negritas, alineación, firmas, timbres y manuscritos como imagen; párrafos, títulos y listas |
 
 Notas de implementación:
 
@@ -69,6 +69,12 @@ Notas de implementación:
   flotantes) y `faithful` (posición absoluta con `textpos`, páginas originales).
 - Orden de lectura: `ir/reading_order.py` aplica un XY-cut simple (columnas por
   canaleta vertical y bloques anchos por banda horizontal) a líneas y bloques.
+- En los escaneos, `engines/page_layout.py` analiza la imagen (luz, inclinación,
+  líneas, trazos) y `engines/scan_blocks.py` la convierte en bloques. Lo
+  manuscrito nunca se presenta como texto leído: se recorta de la página y la
+  lectura del OCR queda solo como comentario en el `.tex`, porque un nombre o un
+  número mal leído es peor que su imagen. `latex/forms.py` escribe tablas,
+  firmas, márgenes y pies de página.
 - Cada bloque lleva `source` (`digital` u `ocr`) y `confidence` para que M5
   pueda enrutar solo los bloques dudosos a un VLM.
 - El motor Docling nunca descarga modelos: fija `HF_HUB_OFFLINE=1` y
