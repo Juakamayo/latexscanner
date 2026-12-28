@@ -269,10 +269,12 @@ def _classify_line(
     size = round(line.size, 1)
     if size >= body * 1.6 and len(text) <= 120:
         return (BlockType.TITLE if page_index == 0 else BlockType.SECTION), 1
-    if size >= body * 1.15 and size in levels:
+    is_formula = _looks_like_formula(line, page_width)
+    # Display formulas are often set larger than the body; only bold ones are headings.
+    if size >= body * 1.15 and size in levels and (line.bold or not is_formula):
         level = min(levels.index(size) + 1, 3)
         return BlockType.SECTION, level
-    if _looks_like_formula(line, page_width):
+    if is_formula:
         return BlockType.FORMULA, None
     if starts_block(text):
         return BlockType.LIST_ITEM, None
