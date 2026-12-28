@@ -36,6 +36,9 @@ _CAPTION_RE = re.compile(
     re.IGNORECASE,
 )
 _EQUATION_NUMBER_RE = re.compile(r"^\((\d+(?:\.\d+)*[a-z]?)\)$")
+_DATE_RE = re.compile(
+    r"\b(1[89]|20)\d{2}\b.*|\b\d{1,2}[/.-]\d{1,2}[/.-]\d{2,4}\b",
+)
 _MATH_FONT_MARKERS = ("cmmi", "cmsy", "cmex", "msbm", "symbol", "mtmi", "mtsy", "stix", "math")
 _MATH_SYMBOLS = "=+-*/^_()∑∫√≤≥≠≈∞"
 
@@ -470,7 +473,44 @@ def _extract_page(page: Any, index: int) -> tuple[Page, int]:
             )
         )
 
-    return Page(index=index, width=width, height=height, blocks=blocks), len(raw_chars)
+    extracted = Page(index=index, width=width, height=height, blocks=blocks)
+    if index == 0:
+        _mark_title_block(extracted)
+    return extracted, len(raw_chars)
+
+
+def _mark_title_block(page: Page) -> None:
+    """Tag the centered author and date lines printed under a centered title.
+
+    They are set larger than the body, so they would otherwise become sections.
+    """
+
+    start = next((i for i, b in enumerate(page.blocks) if b.type is BlockType.TITLE), None)
+    if start is None:
+        return
+
+    def centered(block: Block) -> bool:
+        box = block.bbox
+        return box is not None and abs((box.x0 + box.x1) - page.width) <= page.width * 0.06
+
+    if not centered(page.blocks[start]):
+        return
+    for block in page.blocks[start + 1 :]:
+        text = block.text
+        if (
+            block.type not in {BlockType.SECTION, BlockType.PARAGRAPH}
+            or block.style.bold
+            or not centered(block)
+            or block.bbox is None
+            or block.bbox.width > page.width * 0.6
+            or len(text) > 120
+            or text.endswith((".", ":"))
+        ):
+            return
+        block.type = BlockType.PARAGRAPH
+        block.level = None
+        is_date = len(text) <= 40 and _DATE_RE.search(text) is not None
+        block.data["role"] = "date" if is_date else "author"
 
 
 _PLACEHOLDER_METADATA = {"untitled", "anonymous", "unknown", "none", "sin t\u00edtulo"}
