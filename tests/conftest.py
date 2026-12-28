@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 
 import pytest
+import reportlab
 from PIL import Image, ImageDraw, ImageFont
 from reportlab.pdfgen import canvas
 
@@ -58,6 +59,10 @@ def _load_font(size: int, *, bold: bool = False) -> ImageFont.FreeTypeFont | Ima
             "/usr/share/fonts/truetype/liberation/"
             + ("LiberationSans-Bold.ttf" if bold else "LiberationSans-Regular.ttf")
         ),
+        Path("/usr/share/fonts/liberation")
+        / ("LiberationSans-Bold.ttf" if bold else "LiberationSans-Regular.ttf"),
+        # Bundled with ReportLab: Pillow's default font has no accented glyphs.
+        Path(reportlab.__file__).parent / "fonts" / ("VeraBd.ttf" if bold else "Vera.ttf"),
     ]
     for candidate in candidates:
         if candidate.exists():

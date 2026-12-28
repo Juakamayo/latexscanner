@@ -1025,6 +1025,7 @@ dependencies = [
 [package.optional-dependencies]
 cpu = [
     { name = "docling", extra = ["rapidocr"] },
+    { name = "onnxruntime" },
     { name = "rapidocr" },
 ]
 desktop = [
@@ -1036,6 +1037,7 @@ formula = [
     { name = "pix2tex" },
 ]
 ocr = [
+    { name = "onnxruntime" },
     { name = "rapidocr" },
 ]
 
@@ -1056,6 +1058,8 @@ dev = [
 requires-dist = [
     { name = "docling", extras = ["rapidocr"], marker = "extra == 'cpu'", specifier = ">=2.159" },
     { name = "fastapi", marker = "extra == 'desktop'", specifier = ">=0.115" },
+    { name = "onnxruntime", marker = "extra == 'cpu'", specifier = ">=1.20" },
+    { name = "onnxruntime", marker = "extra == 'ocr'", specifier = ">=1.20" },
     { name = "pdfplumber", specifier = ">=0.11" },
     { name = "pillow", specifier = ">=10" },
     { name = "pix2tex", marker = "extra == 'formula'", specifier = ">=0.1.4" },
