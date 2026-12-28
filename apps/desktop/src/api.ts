@@ -1,9 +1,12 @@
 import type {
   ApiAuth,
   CapabilitiesInfo,
+  CompileInfo,
   HealthInfo,
   JobInfo,
   JobOptions,
+  TexEditorInfo,
+  TexSource,
 } from "./types";
 
 export class ApiError extends Error {
@@ -127,9 +130,28 @@ export async function deleteJob(jobId: string): Promise<void> {
   await request(`/api/jobs/${jobId}`, { method: "DELETE" });
 }
 
-export async function getTex(jobId: string): Promise<string> {
-  const response = await request(`/api/jobs/${jobId}/tex`);
-  return await response.text();
+export async function getSource(jobId: string): Promise<TexEditorInfo> {
+  const response = await request(`/api/jobs/${jobId}/source`);
+  return (await response.json()) as TexEditorInfo;
+}
+
+export async function saveSource(jobId: string, source: TexSource): Promise<JobInfo> {
+  const response = await request(`/api/jobs/${jobId}/source`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(source),
+  });
+  return (await response.json()) as JobInfo;
+}
+
+export async function restoreSource(jobId: string): Promise<TexEditorInfo> {
+  const response = await request(`/api/jobs/${jobId}/source/restore`, { method: "POST" });
+  return (await response.json()) as TexEditorInfo;
+}
+
+export async function compileSource(jobId: string): Promise<CompileInfo> {
+  const response = await request(`/api/jobs/${jobId}/compile`, { method: "POST" });
+  return (await response.json()) as CompileInfo;
 }
 
 export async function fetchPreview(

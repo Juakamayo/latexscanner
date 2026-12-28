@@ -120,6 +120,7 @@ def build(work: Path) -> Path:
             f"--workpath={work / 'pyinstaller'}",
             f"--specpath={work}",
             "--collect-data=rapidocr",
+            "--collect-data=latexscanner",
             "--collect-submodules=rapidocr",
             "--collect-submodules=uvicorn",
             "--exclude-module=tkinter",

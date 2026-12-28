@@ -1288,45 +1288,6 @@ p {
   margin-right: 6px;
 }
 
-.tex-toolbar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.tex-toolbar h3 {
-  font-size: 14px;
-}
-
-.tex-toolbar span {
-  color: var(--muted);
-  font-size: 12px;
-}
-
-.tex-toolbar__actions {
-  display: flex;
-  gap: 8px;
-}
-
-.code-view {
-  margin: 0;
-  background: #1c2430;
-  color: #e8edf4;
-  border-radius: var(--radius-md);
-  padding: 18px;
-  overflow: auto;
-  max-height: calc(100vh - 300px);
-  font-size: 12.5px;
-  line-height: 1.6;
-  box-shadow: var(--shadow-md);
-}
-
-.code-view code {
-  white-space: pre;
-}
-
 .tex-empty {
   background: var(--surface);
   border: 1px dashed var(--line-strong);
@@ -1400,5 +1361,255 @@ p {
 
   .offline-pill {
     display: none;
+  }
+}
+
+.tex-tab[hidden] {
+  display: none;
+}
+
+.latex-editor {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.latex-editor__bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.latex-editor__space {
+  flex: 1;
+}
+
+.latex-editor__grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 14px;
+  height: max(480px, calc(100vh - 330px));
+}
+
+.latex-editor__code {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+  min-width: 0;
+}
+
+.latex-editor__host {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  border-radius: var(--radius-md);
+  overflow: hidden;
+  background: #1c2430;
+}
+
+.latex-editor__host > .cm-editor {
+  flex: 1;
+  min-width: 0;
+}
+
+.latex-editor__preview {
+  min-height: 0;
+}
+
+.latex-editor__preview .page-panel__canvas {
+  flex: 1;
+  min-height: 0;
+  max-height: none;
+  align-items: flex-start;
+}
+
+.latex-editor__status {
+  padding: 7px 14px;
+  border-top: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.latex-editor__restore {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--ink-soft);
+  font-size: 12.5px;
+}
+
+.save-state {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.save-state--error {
+  color: var(--danger);
+  font-weight: 600;
+}
+
+.link-button {
+  border: 0;
+  padding: 0;
+  background: none;
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
+.pane-switch {
+  display: flex;
+  border: 1px solid var(--line-strong);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.pane-switch button {
+  border: 0;
+  padding: 5px 12px;
+  background: transparent;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+}
+
+.pane-switch button[aria-pressed="true"] {
+  background: var(--accent);
+  color: #fbfdfc;
+}
+
+/* The line under each word tells the levels apart without relying on colour. */
+.cm-doubt {
+  border-radius: 3px;
+  padding: 1px 0;
+  cursor: pointer;
+}
+
+.cm-doubt,
+.cm-doubt * {
+  color: #ffffff;
+}
+
+.cm-doubt--error {
+  background: rgba(226, 74, 60, 0.5);
+  text-decoration: underline wavy #ff9d92;
+}
+
+.cm-doubt--check {
+  background: rgba(214, 148, 32, 0.45);
+  text-decoration: underline #ffcf70;
+}
+
+.cm-doubt--handwriting {
+  background: rgba(58, 130, 220, 0.42);
+  text-decoration: underline dotted #9fcbff;
+}
+
+.doubt-key {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 12px;
+  color: var(--ink-soft);
+}
+
+.doubt-key::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 3px;
+  background: #d9463a;
+}
+
+.doubt-key--check::before {
+  background: #d69420;
+}
+
+.doubt-key--handwriting::before {
+  background: #3a82dc;
+}
+
+.doubt-card {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+  padding: 9px 12px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-left: 4px solid #d9463a;
+  border-radius: 10px;
+  font-size: 12.5px;
+}
+
+.doubt-card--check {
+  border-left-color: #d69420;
+}
+
+.doubt-card--handwriting {
+  border-left-color: #3a82dc;
+}
+
+.doubt-card__text {
+  flex: 1;
+  min-width: 170px;
+  display: flex;
+  flex-direction: column;
+  overflow-wrap: anywhere;
+}
+
+.doubt-card__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.original-crop {
+  position: relative;
+  overflow: hidden;
+  max-width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: #fff;
+}
+
+.original-crop img {
+  position: absolute;
+  max-width: none;
+}
+
+.compile-errors {
+  max-height: 150px;
+  overflow: auto;
+  padding: 9px 12px;
+  border: 1px solid var(--danger-line);
+  border-radius: 10px;
+  background: var(--danger-soft);
+  font-size: 12.5px;
+}
+
+.compile-errors ul {
+  margin: 5px 0 0;
+  padding-left: 18px;
+}
+
+@media (max-width: 1080px) {
+  .latex-editor__grid {
+    grid-template-columns: minmax(0, 1fr);
+    height: auto;
+  }
+
+  .latex-editor__host,
+  .latex-editor__preview {
+    height: 520px;
+    flex: none;
   }
 }

@@ -47,6 +47,31 @@ class LatexErrorInfo(BaseModel):
     kind: str = "other"
 
 
+class DoubtInfo(BaseModel):
+    """Part of the LaTeX that may be wrong; offsets count UTF-16 units."""
+
+    start: int = Field(ge=0)
+    end: int = Field(ge=0)
+    level: Literal["error", "check", "handwriting"]
+    reason: str
+    text: str = ""
+    score: float | None = None
+    page: int | None = None
+    box: tuple[float, float, float, float] | None = None
+    suggestion: str | None = None
+
+
+class TexSource(BaseModel):
+    """LaTeX in the editor and the doubts that remain in it."""
+
+    tex: str = Field(max_length=10_000_000)
+    doubts: list[DoubtInfo] = Field(default_factory=list)
+
+
+class TexEditorInfo(TexSource):
+    edited: bool = False
+
+
 class DocumentSummary(BaseModel):
     title: str | None = None
     language: str = "english"
@@ -79,6 +104,15 @@ class JobInfo(BaseModel):
     has_tex: bool = False
     has_pdf: bool = False
     pdf_page_count: int | None = None
+    #: The user has changed the generated LaTeX.
+    edited: bool = False
+
+
+class CompileInfo(BaseModel):
+    ok: bool
+    errors: list[LatexErrorInfo] = Field(default_factory=list)
+    duration_s: float = 0.0
+    job: JobInfo
 
 
 class JobState(JobInfo):

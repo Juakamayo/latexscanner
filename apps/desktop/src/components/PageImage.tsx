@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { fetchPreview } from "../api";
 import { errorMessage } from "../format";
 
@@ -14,6 +14,7 @@ export function PageImage({ jobId, kind, page, enabled, refreshKey }: PageImageP
   const [imageUrl, setImageUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const shownPage = useRef<string | null>(null);
 
   useEffect(() => {
     if (!enabled) {
@@ -24,7 +25,9 @@ export function PageImage({ jobId, kind, page, enabled, refreshKey }: PageImageP
     }
     let active = true;
     let objectUrl: string | null = null;
-    setLoading(true);
+    // A new version of the same page replaces the old one without blinking.
+    const shown = `${jobId}/${kind}/${page}`;
+    setLoading(shownPage.current !== shown);
     setError(null);
     fetchPreview(jobId, kind, page)
       .then((blob) => {
@@ -33,6 +36,7 @@ export function PageImage({ jobId, kind, page, enabled, refreshKey }: PageImageP
         }
         objectUrl = URL.createObjectURL(blob);
         setImageUrl(objectUrl);
+        shownPage.current = shown;
       })
       .catch((caught: unknown) => {
         if (!active) {
