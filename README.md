@@ -237,6 +237,9 @@ uv run pytest
 uv sync --extra cpu --extra formula --extra desktop
 uv run pytest
 
+# Regenerar los fixtures del benchmark (sube FIXTURE_SET_VERSION si cambian)
+uv run python benchmarks/fixtures/generate_fixtures.py
+
 # Comprobaciones del escritorio
 npm --prefix apps/desktop ci
 npm --prefix apps/desktop run typecheck

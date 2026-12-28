@@ -1,0 +1,33 @@
+{
+  "fixture_id": "formula-en-01",
+  "schema_version": "1.0",
+  "pages": [
+    {
+      "page": 1,
+      "blocks": [
+        {
+          "type": "title",
+          "text": "Two classic equations"
+        },
+        {
+          "type": "paragraph",
+          "text": "The energy of a body at rest is given by the following equation."
+        },
+        {
+          "type": "formula",
+          "text": "E = mc2",
+          "latex": "E = mc^{2}"
+        },
+        {
+          "type": "paragraph",
+          "text": "The sides of a right triangle satisfy a second equation."
+        },
+        {
+          "type": "formula",
+          "text": "a2 + b2 = c2",
+          "latex": "a^{2} + b^{2} = c^{2}"
+        }
+      ]
+    }
+  ]
+}

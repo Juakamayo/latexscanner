@@ -1,0 +1,117 @@
+%PDF-1.3
+%“Œ‹ž ReportLab Generated PDF document (opensource)
+1 0 obj
+<<
+/F1 2 0 R /F2 3 0 R
+>>
+endobj
+2 0 obj
+<<
+/BaseFont /Helvetica /Encoding /WinAnsiEncoding /Name /F1 /Subtype /Type1 /Type /Font
+>>
+endobj
+3 0 obj
+<<
+/BaseFont /Helvetica-Bold /Encoding /WinAnsiEncoding /Name /F2 /Subtype /Type1 /Type /Font
+>>
+endobj
+4 0 obj
+<<
+/Contents 8 0 R /MediaBox [ 0 0 595 842 ] /Parent 7 0 R /Resources <<
+/Font 1 0 R /ProcSet [ /PDF /Text /ImageB /ImageC /ImageI ]
+>> /Rotate 0 /Trans <<
+
+>> 
+  /Type /Page
+>>
+endobj
+5 0 obj
+<<
+/PageMode /UseNone /Pages 7 0 R /Type /Catalog
+>>
+endobj
+6 0 obj
+<<
+/Author (anonymous) /CreationDate (D:20000101000000+00'00') /Creator (anonymous) /Keywords () /ModDate (D:20000101000000+00'00') /Producer (ReportLab PDF Library - \(opensource\)) 
+  /Subject (unspecified) /Title (untitled) /Trapped /False
+>>
+endobj
+7 0 obj
+<<
+/Count 1 /Kids [ 4 0 R ] /Type /Pages
+>>
+endobj
+8 0 obj
+<<
+/Length 1445
+>>
+stream
+1 0 0 1 0 0 cm  BT /F1 12 Tf 14.4 TL ET
+BT /F2 22 Tf 26.4 TL ET
+BT 1 0 0 1 72 760 Tm (Ensayo de ca\355da libre) Tj T* ET
+BT /F1 11 Tf 13.2 TL ET
+BT 1 0 0 1 72 720 Tm (Se midi\363 el tiempo de ca\355da de una esfera desde varias alturas) Tj T* ET
+BT /F1 11 Tf 13.2 TL ET
+BT 1 0 0 1 72 706 Tm (para comprobar la relaci\363n entre la altura y el tiempo.) Tj T* ET
+BT /F1 13 Tf 15.6 TL ET
+BT 1 0 0 1 263.114 680 Tm (h = v t + k t) Tj T* ET
+BT /F1 8 Tf 9.6 TL ET
+BT 1 0 0 1 327.438 685 Tm (2) Tj T* ET
+BT /F2 15 Tf 18 TL ET
+BT 1 0 0 1 72 638 Tm (Medidas) Tj T* ET
+.5 w
+n 72 626 m 372 626 l S
+n 72 604 m 372 604 l S
+n 72 582 m 372 582 l S
+n 72 560 m 372 560 l S
+n 72 626 m 72 604 l S
+BT /F1 11 Tf 13.2 TL ET
+BT 1 0 0 1 78 611 Tm (Altura \(m\)) Tj T* ET
+n 222 626 m 222 604 l S
+BT 1 0 0 1 228 611 Tm (Tiempo \(s\)) Tj T* ET
+n 372 626 m 372 604 l S
+n 72 604 m 72 582 l S
+BT /F1 11 Tf 13.2 TL ET
+BT 1 0 0 1 78 589 Tm (1,0) Tj T* ET
+n 222 604 m 222 582 l S
+BT 1 0 0 1 228 589 Tm (0,45) Tj T* ET
+n 372 604 m 372 582 l S
+n 72 582 m 72 560 l S
+BT /F1 11 Tf 13.2 TL ET
+BT 1 0 0 1 78 567 Tm (2,0) Tj T* ET
+n 222 582 m 222 560 l S
+BT 1 0 0 1 228 567 Tm (0,64) Tj T* ET
+n 372 582 m 372 560 l S
+BT /F1 10 Tf 12 TL ET
+BT 1 0 0 1 72 542 Tm (Tabla 1: Tiempos medidos en el ensayo.) Tj T* ET
+BT /F1 11 Tf 13.2 TL ET
+BT 1 0 0 1 90 512 Tm (- La esfera pesa 50 g) Tj T* ET
+BT /F1 11 Tf 13.2 TL ET
+BT 1 0 0 1 90 494 Tm (- Cada medida se repiti\363 tres veces) Tj T* ET
+ 
+endstream
+endobj
+xref
+0 9
+0000000000 65535 f 
+0000000061 00000 n 
+0000000102 00000 n 
+0000000209 00000 n 
+0000000321 00000 n 
+0000000514 00000 n 
+0000000582 00000 n 
+0000000843 00000 n 
+0000000902 00000 n 
+trailer
+<<
+/ID 
+[<1c178198fbdfa51b25995d89d4102043><1c178198fbdfa51b25995d89d4102043>]
+% ReportLab generated PDF document -- digest (opensource)
+
+/Info 6 0 R
+/Root 5 0 R
+/Size 9
+>>
+startxref
+2398
+%%EOF

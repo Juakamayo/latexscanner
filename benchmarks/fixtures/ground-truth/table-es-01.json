@@ -1,0 +1,49 @@
+{
+  "fixture_id": "table-es-01",
+  "schema_version": "1.0",
+  "pages": [
+    {
+      "page": 1,
+      "blocks": [
+        {
+          "type": "title",
+          "text": "Inventario del almacén"
+        },
+        {
+          "type": "paragraph",
+          "text": "La tabla resume las existencias de la última revisión."
+        },
+        {
+          "type": "table",
+          "html": "<table><tr><td>Artículo</td><td>Unidades</td><td>Precio</td></tr><tr><td>Cuaderno</td><td>120</td><td>2,50</td></tr><tr><td>Lápiz</td><td>340</td><td>0,80</td></tr><tr><td>Carpeta</td><td>75</td><td>3,10</td></tr></table>",
+          "rows": [
+            [
+              "Artículo",
+              "Unidades",
+              "Precio"
+            ],
+            [
+              "Cuaderno",
+              "120",
+              "2,50"
+            ],
+            [
+              "Lápiz",
+              "340",
+              "0,80"
+            ],
+            [
+              "Carpeta",
+              "75",
+              "3,10"
+            ]
+          ]
+        },
+        {
+          "type": "caption",
+          "text": "Tabla 1: Existencias por artículo."
+        }
+      ]
+    }
+  ]
+}

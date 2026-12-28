@@ -1,0 +1,58 @@
+{
+  "fixture_id": "mixed-es-01",
+  "schema_version": "1.0",
+  "pages": [
+    {
+      "page": 1,
+      "blocks": [
+        {
+          "type": "title",
+          "text": "Ensayo de caída libre"
+        },
+        {
+          "type": "paragraph",
+          "text": "Se midió el tiempo de caída de una esfera desde varias alturas para comprobar la relación entre la altura y el tiempo."
+        },
+        {
+          "type": "formula",
+          "text": "h = v t + k t2",
+          "latex": "h = v t + k t^{2}"
+        },
+        {
+          "type": "section",
+          "text": "Medidas"
+        },
+        {
+          "type": "table",
+          "html": "<table><tr><td>Altura (m)</td><td>Tiempo (s)</td></tr><tr><td>1,0</td><td>0,45</td></tr><tr><td>2,0</td><td>0,64</td></tr></table>",
+          "rows": [
+            [
+              "Altura (m)",
+              "Tiempo (s)"
+            ],
+            [
+              "1,0",
+              "0,45"
+            ],
+            [
+              "2,0",
+              "0,64"
+            ]
+          ]
+        },
+        {
+          "type": "caption",
+          "text": "Tabla 1: Tiempos medidos en el ensayo."
+        },
+        {
+          "type": "list_item",
+          "text": "- La esfera pesa 50 g"
+        },
+        {
+          "type": "list_item",
+          "text": "- Cada medida se repitió tres veces"
+        }
+      ]
+    }
+  ]
+}

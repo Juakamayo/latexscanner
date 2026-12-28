@@ -1,0 +1,49 @@
+{
+  "fixture_id": "table-en-01",
+  "schema_version": "1.0",
+  "pages": [
+    {
+      "page": 1,
+      "blocks": [
+        {
+          "type": "title",
+          "text": "Visitors by season"
+        },
+        {
+          "type": "paragraph",
+          "text": "The table groups the visitors of each season by type of ticket."
+        },
+        {
+          "type": "table",
+          "html": "<table><tr><td>Season</td><td colspan=\"2\">Visitors</td></tr><tr><td></td><td>Adults</td><td>Children</td></tr><tr><td>Spring</td><td>410</td><td>265</td></tr><tr><td>Summer</td><td>980</td><td>720</td></tr></table>",
+          "rows": [
+            [
+              "Season",
+              "Visitors",
+              ""
+            ],
+            [
+              "",
+              "Adults",
+              "Children"
+            ],
+            [
+              "Spring",
+              "410",
+              "265"
+            ],
+            [
+              "Summer",
+              "980",
+              "720"
+            ]
+          ]
+        },
+        {
+          "type": "caption",
+          "text": "Table 1: Visitors by season and ticket."
+        }
+      ]
+    }
+  ]
+}
