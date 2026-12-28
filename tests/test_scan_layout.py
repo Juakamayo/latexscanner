@@ -11,7 +11,7 @@ pytest.importorskip("rapidocr")
 from latexscanner.engines.ocr import OcrEngine
 from latexscanner.ir.schema import Block, BlockType, Document
 from latexscanner.latex import EmitResult, OutputMode, emit
-from scan_samples import form, invoice, letter, scan
+from scan_samples import PRINTED, form, invoice, letter, scan, words
 
 
 def _convert(
@@ -111,3 +111,33 @@ def test_short_cells_follow_the_weight_of_their_column() -> None:
     ]
     _agree_on_bold(cells)
     assert [cell["bold"] for cell in cells] == [True] * 4
+
+
+@pytest.mark.parametrize(
+    ("font", "size", "angle"),
+    [("Helvetica", 9, 0.5), ("Helvetica-Bold", 9, 0.0), ("Times-Roman", 11, -0.7)],
+)
+def test_print_is_not_taken_for_handwriting(
+    tmp_path: Path, font: str, size: float, angle: float
+) -> None:
+    import numpy as np
+
+    from latexscanner.engines import page_layout as pl
+    from latexscanner.engines.ocr import _get_engine, lines_from_result
+    from latexscanner.preprocess.render import render_pdf_page
+
+    source = scan(words(font, size), tmp_path / "words.pdf", angle=angle)
+    page = pl.analyze(np.asarray(render_pdf_page(source, 0, dpi=200)), 200 / 72)
+    lines = lines_from_result(_get_engine()(page.image), 1.0)
+    assert len(lines) >= len(PRINTED) - 1
+    wrong = [
+        line.text
+        for line in lines
+        if pl.is_handwritten(
+            line.text,
+            line.score,
+            pl.measure(page, (line.x0, line.y0, line.x1, line.y1), line.text),
+            strict=True,
+        )
+    ]
+    assert wrong == []
