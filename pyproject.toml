@@ -71,6 +71,8 @@ dev = [
   "python-multipart>=0.0.12",
   "httpx>=0.27",
 ]
+# Builds the self-contained backend of the desktop installers.
+packaging = ["pyinstaller>=6.11"]
 
 [build-system]
 requires = ["hatchling>=1.27"]
