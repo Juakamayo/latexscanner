@@ -10,6 +10,7 @@ in pixels of the working image; ``Scan.unit`` is the number of pixels per point.
 
 from __future__ import annotations
 
+import unicodedata
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from typing import Any
@@ -324,8 +325,17 @@ def components_in(scan: Scan, box: tuple[float, float, float, float]) -> list[in
     return [int(i) for i in np.flatnonzero(found)]
 
 
-def measure(scan: Scan, box: tuple[float, float, float, float]) -> Shape:
-    """Regularity of the letters in ``box``."""
+def _uneven_signs(text: str) -> int:
+    """How many printed signs are out of line with the rest: accents, tails, brackets."""
+
+    accented = sum(char.isupper() and len(unicodedata.normalize("NFD", char)) > 1 for char in text)
+    pieces = {"%": 3, "\u00ba": 2, "\u00b0": 2, "\u00aa": 2, "\u2116": 2}
+    odd = "QJgjpqy+()[]{}/\\|$@&#;" + "".join(pieces)
+    return accented + sum(pieces.get(char, 1) for char in text if char in odd)
+
+
+def measure(scan: Scan, box: tuple[float, float, float, float], text: str = "") -> Shape:
+    """Regularity of the letters in ``box``, leaving out the uneven signs of ``text``."""
 
     ids = components_in(scan, box)
     stats = scan.stats[ids]
@@ -349,10 +359,19 @@ def measure(scan: Scan, box: tuple[float, float, float, float]) -> Shape:
     contours, _ = cv2.findContours(part, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
     perimeter = sum(cv2.arcLength(c, True) for c in contours)
     height = float(np.percentile(heights, 80))
+    even = heights
+    if odd := _uneven_signs(text):
+        strange = np.maximum(
+            np.abs(heights - np.median(heights)), np.abs(bottoms - np.median(bottoms))
+        )
+        keep = np.argsort(strange, kind="stable")[: max(1, len(heights) - odd)]
+        even, bottoms = heights[keep], bottoms[keep] - np.median(bottoms[keep])
+        if len(even) < 3:
+            even, bottoms = even[:1], np.zeros(1)
     return Shape(
         height=height / scan.unit,
         tall=float(np.percentile(heights, 90)) / scan.unit,
-        spread=float(heights.std() / heights.mean()),
+        spread=float(even.std() / even.mean()),
         wobble=float(np.median(np.abs(bottoms)) / height),
         stroke=2 * float(part.sum()) / max(perimeter, 1.0) / scan.unit,
     )
@@ -379,8 +398,9 @@ def is_handwritten(text: str, score: float, shape: Shape, strict: bool) -> bool:
         signs += 1
     signs += shape.wobble > 0.055
     signs += thin
-    signs += score < 0.93
-    return signs >= (1 if strict and score < 0.96 else 2)
+    if strict and score < 0.96:
+        return signs > 0
+    return signs + (score < 0.93) > 1
 
 
 def drawings(

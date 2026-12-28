@@ -68,7 +68,7 @@ class PageBuilder:
         self._inspect_lines()
 
     def _inspect_lines(self) -> None:
-        shapes = [pl.measure(self.scan, line.box) for line in self.lines]
+        shapes = [pl.measure(self.scan, line.box, line.text) for line in self.lines]
         weights: list[float] = []
         for line, shape in zip(self.lines, shapes, strict=True):
             line.size = shape.tall / _CAPITAL_HEIGHT

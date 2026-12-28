@@ -132,6 +132,24 @@ def invoice(pdf: Canvas) -> None:
         pdf.drawString(66, 550 - 16 * i, f"{i + 1}. {text}")
 
 
+PRINTED = (
+    *("CÓDIGO", "RAZÓN SOCIAL", "DIRECCIÓN", "TELÉFONO", "AÑO", "QUILLOTA", "FECHA/HORA"),
+    *("ÁREA (M2)", "CÉDULA", "12.345.678-9", "$ 1.250.000", "03/03/2026", "10:45", "100%"),
+    *("(+56) 2 2345", "Dirección", "Página", "Jefe de área", "correo@ejemplo.cl", "Júpiter"),
+)
+
+
+def words(font: str, size: float) -> Callable[[Canvas], None]:
+    """Short printed texts, with the signs that stand out of a line."""
+
+    def draw(pdf: Canvas) -> None:
+        pdf.setFont(font, size)
+        for index, word in enumerate(PRINTED):
+            pdf.drawString(70 + 240 * (index % 2), 780 - index // 2 * 48, word)
+
+    return draw
+
+
 def scan(
     draw: Callable[[Canvas], None],
     target: Path,
@@ -162,4 +180,4 @@ def scan(
     return target
 
 
-__all__ = ["form", "invoice", "letter", "scan"]
+__all__ = ["PRINTED", "form", "invoice", "letter", "scan", "words"]
