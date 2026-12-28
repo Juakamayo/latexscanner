@@ -6,13 +6,12 @@ from pathlib import Path
 
 import pytest
 
-from scan_samples import form, invoice, letter, scan
-
 pytest.importorskip("rapidocr")
 
 from latexscanner.engines.ocr import OcrEngine
 from latexscanner.ir.schema import Block, BlockType, Document
 from latexscanner.latex import EmitResult, OutputMode, emit
+from scan_samples import form, invoice, letter, scan
 
 
 def _convert(
