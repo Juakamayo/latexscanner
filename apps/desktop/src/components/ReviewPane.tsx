@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { Suspense, lazy, useEffect, useRef, useState } from "react";
 import { downloadArtifact } from "../api";
 import type { JobInfo } from "../types";
 import {
@@ -11,14 +11,18 @@ import {
 } from "../format";
 import { PageImage } from "./PageImage";
 
+const LatexEditor = lazy(() =>
+  import("./LatexEditor").then((module) => ({ default: module.LatexEditor })),
+);
+
 interface ReviewPaneProps {
   job: JobInfo;
-  tex: string;
   actionBusy: "cancel" | "resume" | "delete" | null;
   actionError: string | null;
   onCancel: () => void;
   onResume: () => void;
   onDelete: () => void;
+  onJobChange: (job: JobInfo) => void;
 }
 
 type Tab = "review" | "tex";
@@ -55,52 +59,27 @@ function compiledPlaceholder(job: JobInfo): string {
   return "PDF compilado no disponible.";
 }
 
-async function copyWithFallback(text: string): Promise<boolean> {
-  if (navigator.clipboard && window.isSecureContext) {
-    try {
-      await navigator.clipboard.writeText(text);
-      return true;
-    } catch {
-      // Fall through to the selection-based fallback.
-    }
-  }
-  const textarea = document.createElement("textarea");
-  textarea.value = text;
-  textarea.setAttribute("readonly", "");
-  textarea.style.position = "fixed";
-  textarea.style.opacity = "0";
-  document.body.appendChild(textarea);
-  textarea.select();
-  let ok = false;
-  try {
-    ok = document.execCommand("copy");
-  } catch {
-    ok = false;
-  }
-  textarea.remove();
-  return ok;
-}
-
 export function ReviewPane({
   job,
-  tex,
   actionBusy,
   actionError,
   onCancel,
   onResume,
   onDelete,
+  onJobChange,
 }: ReviewPaneProps) {
   const [page, setPage] = useState(1);
   const [tab, setTab] = useState<Tab>("review");
+  // Once opened, the editor stays alive to keep its undo history.
+  const [editorOpened, setEditorOpened] = useState(false);
+  const flushEditor = useRef<(() => Promise<void>) | null>(null);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
-  const [copied, setCopied] = useState(false);
   const [downloading, setDownloading] = useState<DownloadKind | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
   useEffect(() => {
     setPage(1);
     setTab("review");
-    setCopied(false);
   }, [job.id]);
 
   const originalPages = job.summary?.page_count ?? job.page_count ?? 0;
@@ -118,21 +97,13 @@ export function ReviewPane({
     setDownloading(kind);
     setDownloadError(null);
     try {
+      await flushEditor.current?.();
       await downloadArtifact(job.id, kind);
     } catch (caught: unknown) {
       setDownloadError(errorMessage(caught));
     } finally {
       setDownloading(null);
     }
-  }
-
-  function handleCopy(): void {
-    void copyWithFallback(tex).then((ok) => {
-      if (ok) {
-        setCopied(true);
-        window.setTimeout(() => setCopied(false), 1800);
-      }
-    });
   }
 
   return (
@@ -355,13 +326,16 @@ export function ReviewPane({
           role="tab"
           aria-selected={tab === "tex"}
           className={`tab${tab === "tex" ? " tab--active" : ""}`}
-          onClick={() => setTab("tex")}
+          onClick={() => {
+            setTab("tex");
+            setEditorOpened(true);
+          }}
         >
           Código LaTeX
         </button>
       </div>
 
-      {tab === "review" ? (
+      {tab === "review" && (
         <div className="review-tab">
           <div className="review-toolbar">
             <div className="page-nav">
@@ -529,47 +503,21 @@ export function ReviewPane({
             </div>
           )}
         </div>
-      ) : (
-        <div className="tex-tab">
-          <div className="tex-toolbar">
-            <div>
-              <h3>main.tex</h3>
-              <span>Generado localmente con el emisor {job.options.mode}.</span>
-            </div>
-            <div className="tex-toolbar__actions">
-              <button
-                type="button"
-                className="button button--secondary button--small"
-                onClick={handleCopy}
-                disabled={!tex}
-              >
-                {copied ? "Copiado" : "Copiar LaTeX"}
-              </button>
-              <button
-                type="button"
-                className="button button--secondary button--small"
-                onClick={() => void handleDownload("tex")}
-                disabled={!job.has_tex || downloading !== null}
-              >
-                Descargar .tex
-              </button>
-            </div>
-          </div>
-          {job.has_tex && tex ? (
-            <pre className="code-view">
-              <code>{tex}</code>
-            </pre>
-          ) : (
-            <div className="page-placeholder page-placeholder--muted tex-empty">
-              <span>
-                {job.has_tex
-                  ? "Cargando el código LaTeX…"
-                  : "El código LaTeX aparecerá cuando termine la generación."}
-              </span>
-            </div>
-          )}
-        </div>
       )}
+
+      <div className="tex-tab" hidden={tab !== "tex"}>
+        {job.has_tex && !active ? (
+          editorOpened && (
+            <Suspense fallback={null}>
+              <LatexEditor job={job} flushRef={flushEditor} onJobChange={onJobChange} />
+            </Suspense>
+          )
+        ) : (
+          <div className="page-placeholder page-placeholder--muted tex-empty">
+            <span>El código LaTeX aparecerá cuando termine la conversión.</span>
+          </div>
+        )}
+      </div>
     </section>
   );
 }

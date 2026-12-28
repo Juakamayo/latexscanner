@@ -29,6 +29,24 @@ del original y se colocan en su sitio; la lectura automática queda solo como
 comentario en el `.tex` y la conversión avisa para que la revises. Un nombre o un
 número mal leído sería peor que su imagen.
 
+## Revisar y editar
+
+La pestaña **Código LaTeX** es un editor que compila en tu equipo, sin red
+(`Ctrl`+`Intro`), con el PDF al lado. Colorea lo que conviene mirar:
+
+- **rojo:** probable error; se leyó con poca seguridad o la palabra no existe;
+- **ámbar:** nombres, cifras y lecturas con alguna duda;
+- **azul:** texto manuscrito que se conservó como imagen.
+
+Al situarte en una duda ves el recorte del original y, si la hay, una sugerencia.
+Nada se corrige solo. Los colores ayudan a encontrar errores, pero **no los
+detectan todos**: una palabra equivocada que también existe, o una cifra leída
+con seguridad, no se marcan.
+
+Los cambios se guardan solos y siempre puedes volver al código original. Sin red
+solo se pueden usar los paquetes incluidos: los habituales, como `xcolor`,
+`enumitem`, `tikz`, `siunitx` o `tcolorbox`.
+
 ## ¿Por qué otro conversor?
 
 Las herramientas existentes (Docling, MinerU, Marker…) producen Markdown o

@@ -6,7 +6,9 @@ import contextlib
 import json
 import logging
 import os
+import re
 import shutil
+import tempfile
 import threading
 import uuid
 from collections.abc import Callable
@@ -15,13 +17,17 @@ from pathlib import Path
 from typing import Any, Protocol
 
 from latexscanner.api.models import (
+    CompileInfo,
     DocumentSummary,
+    DoubtInfo,
     JobInfo,
     JobOptions,
     JobState,
     JobStatus,
     LatexErrorInfo,
     ProgressInfo,
+    TexEditorInfo,
+    TexSource,
 )
 from latexscanner.config import jobs_dir
 from latexscanner.errors import LaTeXScannerError, ProcessingCancelledError
@@ -30,7 +36,8 @@ from latexscanner.ir.schema import Document, Page
 from latexscanner.latex.emitter import EmitResult, OutputMode, emit
 from latexscanner.preprocess.render import SUPPORTED_SUFFIXES, pdf_page_count
 from latexscanner.progress import ProgressEvent, RunContext
-from latexscanner.verify import VerifyResult, verify_tex
+from latexscanner.review import relocate
+from latexscanner.verify import CompileError, VerifyResult, compile_tex, verify_tex
 
 logger = logging.getLogger(__name__)
 
@@ -102,6 +109,20 @@ def _atomic_write_text(path: Path, content: str) -> None:
     os.replace(temp, path)
 
 
+_NOT_CACHED = re.compile(r"(?:File [`'](?P<name>[^`']+)' not found|not (?:yet )?cached)")
+
+
+def _error_info(error: CompileError) -> LatexErrorInfo:
+    message = error.message
+    if error.package or _NOT_CACHED.search(message):
+        name = f"«{error.package}» " if error.package else ""
+        message = (
+            f"El paquete o archivo {name}no está incluido en la aplicación, "
+            f"que compila sin conexión. ({error.message})"
+        )
+    return LatexErrorInfo(message=message, line=error.line, file=error.file, kind=error.kind.value)
+
+
 class JobManager:
     """Owns job directories, worker threads and persisted metadata."""
 
@@ -122,6 +143,8 @@ class JobManager:
         self._extract: ExtractFn = extract_fn or extract
         self._emit: EmitFn = emit_fn or emit
         self._verify: VerifyFn = verify_fn or verify_tex
+        self._compile = compile_tex
+        self._compiling: set[str] = set()
         self._load()
 
     # ------------------------------------------------------------------ storage
@@ -140,6 +163,12 @@ class JobManager:
 
     def pdf_path(self, job_id: str) -> Path:
         return self.output_dir(job_id) / "main.pdf"
+
+    def _doubts_path(self, job_id: str) -> Path:
+        return self.job_dir(job_id) / "review.json"
+
+    def _original_path(self, job_id: str) -> Path:
+        return self.job_dir(job_id) / "original.json"
 
     def _checkpoint_dir(self, job_id: str) -> Path:
         return self.job_dir(job_id) / "checkpoint"
@@ -411,6 +440,10 @@ class JobManager:
                 JobStatus.FAILED,
             }:
                 raise JobStateError("Solo se pueden reanudar trabajos cancelados o interrumpidos.")
+            if state.edited:
+                raise JobStateError(
+                    "Has editado el LaTeX. Recupera el original antes de repetir la conversión."
+                )
             source = self.job_dir(job_id) / state.source_file
             if not source.is_file():
                 raise JobStateError("El archivo de entrada del trabajo ya no existe.")
@@ -437,6 +470,8 @@ class JobManager:
             if state is None:
                 raise JobNotFoundError(job_id)
             thread = self._threads.get(job_id)
+            if job_id in self._compiling:
+                raise JobStateError("Espera a que termine la compilación para eliminarlo.")
             if state.status in {JobStatus.QUEUED, JobStatus.RUNNING} or (
                 thread is not None and thread.is_alive()
             ):
@@ -452,6 +487,112 @@ class JobManager:
             del self._jobs[job_id]
             self._events.pop(job_id, None)
             self._threads.pop(job_id, None)
+
+    # -------------------------------------------------------------- editor
+    def _editable(self, job_id: str) -> JobState:
+        state = self.get(job_id)
+        if state.status in {JobStatus.QUEUED, JobStatus.RUNNING}:
+            raise JobStateError("Espera a que termine la conversión para editar el LaTeX.")
+        if not self.tex_path(job_id).is_file():
+            raise JobStateError("Este trabajo aún no tiene LaTeX.")
+        return state
+
+    def _read_source(self, job_id: str) -> TexSource:
+        tex = self.tex_path(job_id).read_text(encoding="utf-8")
+        try:
+            saved = TexSource.model_validate_json(
+                self._doubts_path(job_id).read_text(encoding="utf-8")
+            )
+        except (OSError, ValueError):
+            return TexSource(tex=tex)
+        # The positions only make sense for the text they were taken from.
+        return TexSource(tex=tex, doubts=saved.doubts if saved.tex == tex else [])
+
+    def _write_source(self, job_id: str, source: TexSource) -> None:
+        _atomic_write_text(self.tex_path(job_id), source.tex)
+        _atomic_write_text(self._doubts_path(job_id), source.model_dump_json())
+
+    def get_source(self, job_id: str) -> TexEditorInfo:
+        with self._lock:
+            state = self._editable(job_id)
+            return TexEditorInfo(edited=state.edited, **self._read_source(job_id).model_dump())
+
+    def save_source(self, job_id: str, source: TexSource) -> JobInfo:
+        """Keep the changes of the user, and once the LaTeX as it was generated."""
+
+        with self._lock:
+            state = self._editable(job_id)
+            current = self._read_source(job_id)
+            # Text areas and Windows use other line endings.
+            source.tex = source.tex.replace("\r\n", "\n")
+            if source == current:
+                return self.get_info(job_id)
+            if not state.edited:
+                _atomic_write_text(self._original_path(job_id), current.model_dump_json())
+            self._write_source(job_id, source)
+            self._update(job_id, lambda item: setattr(item, "edited", True))
+            return self.get_info(job_id)
+
+    def restore_source(self, job_id: str) -> TexEditorInfo:
+        """Go back to the LaTeX that the conversion produced."""
+
+        with self._lock:
+            state = self._editable(job_id)
+            if state.edited:
+                original = self._original_path(job_id)
+                self._write_source(
+                    job_id, TexSource.model_validate_json(original.read_text(encoding="utf-8"))
+                )
+                self._update(job_id, lambda item: setattr(item, "edited", False))
+                original.unlink()
+            return self.get_source(job_id)
+
+    def compile_source(self, job_id: str) -> CompileInfo:
+        """Compile the saved LaTeX offline; the last good PDF survives an error."""
+
+        self._editable(job_id)
+        with self._lock:
+            if job_id in self._compiling:
+                raise JobStateError("Ya se está compilando este documento.")
+            self._compiling.add(job_id)
+        try:
+            with tempfile.TemporaryDirectory(
+                prefix=".build-", dir=self.job_dir(job_id), ignore_cleanup_errors=True
+            ) as build:
+                result = self._compile(
+                    self.tex_path(job_id),
+                    offline=True,
+                    untrusted=True,
+                    output_dir=Path(build),
+                    timeout=120.0,
+                )
+                if result.ok and result.pdf_path is not None:
+                    os.replace(result.pdf_path, self.pdf_path(job_id))
+                    pages = pdf_page_count(self.pdf_path(job_id))
+        finally:
+            with self._lock:
+                self._compiling.discard(job_id)
+
+        ok = result.ok and result.pdf_path is not None
+        errors = [_error_info(error) for error in result.errors]
+        if not ok and not errors:
+            errors = [LatexErrorInfo(message="El documento no produjo ningún PDF.")]
+
+        def mutate(state: JobState) -> None:
+            state.latex_errors = errors
+            if ok:
+                state.has_pdf = True
+                state.pdf_page_count = pages
+                if state.status is JobStatus.FAILED:
+                    state.status = JobStatus.COMPLETED
+                    state.stage = "done"
+                    state.error = None
+                    state.can_resume = False
+
+        self._update(job_id, mutate)
+        return CompileInfo(
+            ok=ok, errors=errors, duration_s=result.duration_s, job=self.get_info(job_id)
+        )
 
     # -------------------------------------------------------------- worker
     def _run_job(self, job_id: str) -> None:
@@ -520,6 +661,8 @@ class JobManager:
                 pdf_path.unlink()
             mode = OutputMode(state.options.mode)
             emit_result = self._emit(document, output, mode, assets_dir=assets)
+            emitted = emit_result.tex_path.read_text(encoding="utf-8")
+            self._save_doubts(job_id, emitted, emit_result)
             self._check_cancelled(job_id)
             self._update(
                 job_id,
@@ -544,6 +687,7 @@ class JobManager:
                 except LaTeXScannerError:
                     raise
                 self._check_cancelled(job_id)
+                self._save_doubts(job_id, emitted, emit_result)
                 self._apply_verification(job_id, verification, page_total)
                 if verification.ok:
                     self._complete_job(job_id, emit_result, verification)
@@ -589,6 +733,18 @@ class JobManager:
                 current_thread = self._threads.get(job_id)
                 if current_thread is threading.current_thread():
                     self._threads.pop(job_id, None)
+
+    def _save_doubts(self, job_id: str, emitted: str, result: EmitResult) -> None:
+        """Store what to check, following the changes of the automatic corrections."""
+
+        tex = result.tex_path.read_text(encoding="utf-8")
+        doubts = [
+            DoubtInfo.model_validate(doubt.as_dict())
+            for doubt in relocate(emitted, tex, result.doubts)
+        ]
+        _atomic_write_text(
+            self._doubts_path(job_id), TexSource(tex=tex, doubts=doubts).model_dump_json()
+        )
 
     def _has_input(self, job_id: str, state: JobState) -> bool:
         return (self.job_dir(job_id) / state.source_file).is_file()
@@ -689,15 +845,7 @@ class JobManager:
         verification: VerifyResult,
         page_total: int,
     ) -> None:
-        errors = [
-            LatexErrorInfo(
-                message=error.message,
-                line=error.line,
-                file=error.file,
-                kind=error.kind.value,
-            )
-            for error in verification.errors
-        ]
+        errors = [_error_info(error) for error in verification.errors]
 
         def mutate(state: JobState) -> None:
             state.fixes = list(verification.fixes)

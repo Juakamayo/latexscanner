@@ -6,7 +6,6 @@ import {
   getCapabilities,
   getHealth,
   getJob,
-  getTex,
   listJobs,
   resetAuth,
   resumeJob,
@@ -34,7 +33,6 @@ export default function App() {
   const [jobs, setJobs] = useState<JobInfo[]>([]);
   const [selectedJobId, setSelectedJobId] = useState<string | null>(null);
   const [job, setJob] = useState<JobInfo | null>(null);
-  const [tex, setTex] = useState("");
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [actionBusy, setActionBusy] = useState<"cancel" | "resume" | "delete" | null>(null);
@@ -84,11 +82,10 @@ export default function App() {
     };
   }, [retryNonce]);
 
-  // Poll the selected job and fetch its LaTeX whenever available.
+  // Poll the selected job while it is running.
   useEffect(() => {
     if (selectedJobId === null) {
       setJob(null);
-      setTex("");
       setLoadError(null);
       return;
     }
@@ -105,20 +102,6 @@ export default function App() {
         setLoadError(null);
         setJob(data);
         setJobs((previous) => upsertJob(previous, data));
-        if (data.has_tex) {
-          try {
-            const source = await getTex(jobId);
-            if (!cancelled) {
-              setTex(source);
-            }
-          } catch {
-            if (!cancelled && !data.has_tex) {
-              setTex("");
-            }
-          }
-        } else {
-          setTex("");
-        }
         if (isActiveStatus(data.status)) {
           timer = window.setTimeout(() => void load(), 650);
         } else {
@@ -157,7 +140,6 @@ export default function App() {
       const created = await createJobFromFile(file, options);
       setJobs((previous) => upsertJob(previous, created));
       setJob(created);
-      setTex("");
       setActionBusy(null);
       setSelectedJobId(created.id);
     } catch (caught: unknown) {
@@ -170,7 +152,6 @@ export default function App() {
   const handleNew = useCallback((): void => {
     setSelectedJobId(null);
     setJob(null);
-    setTex("");
     setActionError(null);
     setActionBusy(null);
     setUploadError(null);
@@ -185,13 +166,17 @@ export default function App() {
       const found = jobs.find((item) => item.id === jobId) ?? null;
       setSelectedJobId(jobId);
       setJob(found);
-      setTex("");
       setActionError(null);
       setActionBusy(null);
       setLoadError(null);
     },
     [jobs, selectedJobId],
   );
+
+  const handleJobChange = useCallback((updated: JobInfo): void => {
+    setJob((previous) => (previous?.id === updated.id ? updated : previous));
+    setJobs((previous) => upsertJob(previous, updated));
+  }, []);
 
   const handleCancel = useCallback(async (): Promise<void> => {
     if (!job) {
@@ -332,12 +317,12 @@ export default function App() {
             <ReviewPane
               key={job.id}
               job={job}
-              tex={tex}
               actionBusy={actionBusy}
               actionError={actionError ?? loadError}
               onCancel={() => void handleCancel()}
               onResume={() => void handleResume()}
               onDelete={() => void handleDelete()}
+              onJobChange={handleJobChange}
             />
           ) : (
             <div className="content-placeholder">

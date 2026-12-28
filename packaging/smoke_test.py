@@ -29,12 +29,12 @@ CASES = {
 TOKEN = uuid.uuid4().hex
 
 
-def call(url: str, data: bytes | None = None, content_type: str = "") -> bytes:
+def call(url: str, data: bytes | None = None, content_type: str = "", timeout: float = 30) -> bytes:
     headers = {"X-LaTeXScanner-Token": TOKEN}
     if content_type:
         headers["Content-Type"] = content_type
     request = urllib.request.Request(url, data=data, headers=headers)
-    with urllib.request.urlopen(request, timeout=30) as response:
+    with urllib.request.urlopen(request, timeout=timeout) as response:
         return bytes(response.read())
 
 
@@ -82,6 +82,15 @@ def convert(base: str, path: Path, expected: str) -> None:
         raise SystemExit(f"{name}: falta {expected!r} en el LaTeX")
     if not call(f"{url}/pdf").startswith(b"%PDF"):
         raise SystemExit(f"{name}: el PDF compilado no es válido")
+    # The editor: the packages for writing are in the offline cache as well.
+    source = json.loads(call(f"{url}/source"))
+    source["tex"] = source["tex"].replace(
+        r"\begin{document}", "\\usepackage{xcolor,enumitem,tikz}\n\\begin{document}", 1
+    )
+    call(f"{url}/source", json.dumps(source).encode(), "application/json")
+    compiled = json.loads(call(f"{url}/compile", b"", timeout=150))
+    if not compiled["ok"]:
+        raise SystemExit(f"{name}: el editor no compila: {compiled['errors']}")
     print(f"OK {name} (motor {job.get('engine')})")
 
 

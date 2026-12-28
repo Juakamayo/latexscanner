@@ -17,7 +17,7 @@ from latexscanner.verify.compiler import (
 )
 
 #: Bumped whenever the warm-up templates change so stale caches are detected.
-CACHE_WARM_VERSION = 5
+CACHE_WARM_VERSION = 6
 _WARM_MANIFEST = ".warm-manifest.json"
 
 #: Formula touching every math font family (letters, symbols, large symbols) in the
@@ -179,6 +179,70 @@ WARM_SCAN_TEMPLATE = r"""\documentclass[@SIZE@pt,letterpaper]{article}
 \end{document}
 """
 
+#: Common packages for those who go on writing in the editor, which has no network.
+WARM_EDITOR_TEMPLATE = r"""\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage[english,spanish]{babel}
+\usepackage{amsmath,amssymb,amsthm,mathtools,bm}
+\usepackage[table,dvipsnames]{xcolor}
+\usepackage{graphicx,wrapfig,float,caption,subcaption,rotating,pdflscape}
+\usepackage{enumitem,multicol,multirow,makecell,booktabs,tabularx,longtable}
+\usepackage{setspace,parskip,titlesec,tocloft,lastpage,fancyhdr,geometry}
+\usepackage[normalem]{ulem}
+\usepackage{soul,csquotes,microtype,lipsum,verbatim,listings,url,xurl}
+\usepackage{cancel,eurosym,pifont,pdfpages}
+\usepackage{hyperref,cleveref}
+\newtheorem{teorema}{Teorema}
+\begin{document}
+\tableofcontents
+\section{Editor}\label{sec:editor}
+\lipsum[1][1-2] \enquote{cita} \uline{subrayado} \hl{resaltado} \ding{51} \euro
+\textcolor{red}{color} \textsc{Versalitas} \textsf{Sans} \texttt{mono \textbf{negrita}}
+\begin{teorema} $\mathbb{R}\mathcal{A}\mathfrak{g}\bm{x}\cancel{y}$ \end{teorema}
+\begin{enumerate}[label=\alph*)] \item Uno \end{enumerate}
+\begin{itemize} \item Uno \begin{itemize} \item Dos \end{itemize} \end{itemize}
+\begin{multicols}{2} Uno \columnbreak Dos \end{multicols}
+\begin{lstlisting}
+codigo = 1
+\end{lstlisting}
+\footnote{Nota} \cref{sec:editor}
+\end{document}
+"""
+
+#: Drawings and boxes, apart because they bring hundreds of files.
+WARM_DRAWING_TEMPLATE = r"""\documentclass[11pt,a4paper]{article}
+\usepackage{fontspec}
+\usepackage[english,spanish]{babel}
+\usepackage{siunitx,tikz}
+\usetikzlibrary{arrows.meta,positioning,calc,shapes.geometric}
+\usepackage[most]{tcolorbox}
+\begin{document}
+\begin{tcolorbox}[title=Caja] \SI{3}{\metre} \end{tcolorbox}
+\begin{tikzpicture} \draw[-Stealth] (0,0) -- (1,1) node[right] {A}; \end{tikzpicture}
+\end{document}
+"""
+
+#: The other usual classes.
+WARM_CLASS_TEMPLATE = r"""\documentclass[11pt,a4paper]{@CLASS@}
+\usepackage{fontspec}
+\usepackage[english,spanish]{babel}
+\begin{document}
+\chapter{Capítulo}
+\section{Sección}
+\end{document}
+"""
+
+WARM_LETTER_TEMPLATE = r"""\documentclass[11pt,a4paper]{letter}
+\usepackage{fontspec}
+\usepackage[english,spanish]{babel}
+\signature{Nombre}
+\begin{document}
+\begin{letter}{Destinatario}
+\opening{Estimado:} Texto \closing{Atentamente,}
+\end{letter}
+\end{document}
+"""
+
 _WARM_TEMPLATES = {
     **{
         f"warm-scan-{size}.tex": WARM_SCAN_TEMPLATE.replace("@SIZE@", size)
@@ -187,6 +251,13 @@ _WARM_TEMPLATES = {
     "warm.tex": WARM_TEMPLATE,
     "warm-faithful.tex": WARM_FAITHFUL_TEMPLATE,
     "warm-plain.tex": WARM_PLAIN_TEMPLATE,
+    "warm-editor.tex": WARM_EDITOR_TEMPLATE,
+    "warm-drawing.tex": WARM_DRAWING_TEMPLATE,
+    "warm-letter.tex": WARM_LETTER_TEMPLATE,
+    **{
+        f"warm-{name}.tex": WARM_CLASS_TEMPLATE.replace("@CLASS@", name)
+        for name in ("report", "book")
+    },
 }
 
 

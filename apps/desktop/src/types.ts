@@ -30,6 +30,37 @@ export interface LatexErrorInfo {
   kind: string;
 }
 
+export type DoubtLevel = "error" | "check" | "handwriting";
+
+/** Part of the LaTeX that may be wrong; offsets are those of a JS string. */
+export interface DoubtInfo {
+  start: number;
+  end: number;
+  level: DoubtLevel;
+  reason: string;
+  text: string;
+  score: number | null;
+  page: number | null;
+  box: [number, number, number, number] | null;
+  suggestion: string | null;
+}
+
+export interface TexSource {
+  tex: string;
+  doubts: DoubtInfo[];
+}
+
+export interface TexEditorInfo extends TexSource {
+  edited: boolean;
+}
+
+export interface CompileInfo {
+  ok: boolean;
+  errors: LatexErrorInfo[];
+  duration_s: number;
+  job: JobInfo;
+}
+
 export interface DocumentSummary {
   title: string | null;
   language: string;
@@ -62,6 +93,7 @@ export interface JobInfo {
   has_tex: boolean;
   has_pdf: boolean;
   pdf_page_count: number | null;
+  edited: boolean;
 }
 
 export interface EngineCapability {

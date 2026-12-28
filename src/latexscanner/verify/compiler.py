@@ -230,6 +230,7 @@ def compile_tex(
     tex_path: Path,
     *,
     offline: bool = False,
+    untrusted: bool = False,
     output_dir: Path | None = None,
     timeout: float = 300.0,
     tectonic_path: str | Path | None = None,
@@ -264,6 +265,8 @@ def compile_tex(
     ]
     if offline:
         command.append("--only-cached")
+    if untrusted:
+        command.append("--untrusted")
     command.append(tex_path.name)
 
     started = time.perf_counter()

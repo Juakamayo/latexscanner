@@ -11,6 +11,8 @@ import secrets
 import tempfile
 import uuid
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -26,18 +28,22 @@ from latexscanner import __version__
 from latexscanner.api.jobs import JobManager, JobNotFoundError, JobStateError
 from latexscanner.api.models import (
     CapabilitiesInfo,
+    CompileInfo,
     CreateJobFromPath,
     EngineCapability,
     HealthInfo,
     JobInfo,
     JobOptions,
     TectonicCapability,
+    TexEditorInfo,
+    TexSource,
 )
 from latexscanner.config import jobs_dir
 from latexscanner.engines.digital import DigitalPdfEngine
 from latexscanner.engines.docling_engine import DoclingEngine, docling_models_ready
 from latexscanner.engines.formula import formula_models_ready
 from latexscanner.engines.ocr import OcrEngine
+from latexscanner.errors import LaTeXScannerError
 from latexscanner.preprocess.render import (
     SUPPORTED_SUFFIXES,
     load_image,
@@ -107,6 +113,16 @@ def _job_or_404(manager: JobManager, job_id: str) -> JobInfo:
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Trabajo no encontrado.",
         ) from None
+
+
+@contextmanager
+def _conflicts() -> Iterator[None]:
+    """Report as a conflict what the state of the job does not allow."""
+
+    try:
+        yield
+    except (JobStateError, LaTeXScannerError) as exc:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from None
 
 
 def create_app(
@@ -316,6 +332,30 @@ def create_app(
             media_type="text/plain; charset=utf-8",
             headers=headers,
         )
+
+    @app.get("/api/jobs/{job_id}/source", response_model=TexEditorInfo)
+    def get_source(job_id: str) -> TexEditorInfo:
+        _job_or_404(manager, job_id)
+        with _conflicts():
+            return manager.get_source(job_id)
+
+    @app.post("/api/jobs/{job_id}/source", response_model=JobInfo)
+    def save_source(job_id: str, source: TexSource) -> JobInfo:
+        _job_or_404(manager, job_id)
+        with _conflicts():
+            return manager.save_source(job_id, source)
+
+    @app.post("/api/jobs/{job_id}/source/restore", response_model=TexEditorInfo)
+    def restore_source(job_id: str) -> TexEditorInfo:
+        _job_or_404(manager, job_id)
+        with _conflicts():
+            return manager.restore_source(job_id)
+
+    @app.post("/api/jobs/{job_id}/compile", response_model=CompileInfo)
+    def compile_source(job_id: str) -> CompileInfo:
+        _job_or_404(manager, job_id)
+        with _conflicts():
+            return manager.compile_source(job_id)
 
     @app.get("/api/jobs/{job_id}/pdf")
     def download_pdf(job_id: str) -> FileResponse:
