@@ -101,3 +101,14 @@ def test_photo_with_shadow_and_merged_cells(tmp_path: Path) -> None:
     assert r"{\textbf{Total general}}" in tex
     assert len(_blocks(document, BlockType.LIST_ITEM)) == 3
     assert result.warnings == []
+
+
+def test_short_cells_follow_the_weight_of_their_column() -> None:
+    from latexscanner.engines.scan_blocks import _agree_on_bold
+
+    cells = [
+        {"row": row, "col": 0, "text": text, "bold": bold}
+        for row, (text, bold) in enumerate([("N°", True), ("1", True), ("2", False), ("3", True)])
+    ]
+    _agree_on_bold(cells)
+    assert [cell["bold"] for cell in cells] == [True] * 4

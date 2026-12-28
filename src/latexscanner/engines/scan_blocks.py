@@ -35,6 +35,17 @@ class TextLine:
         return (self.box[1] + self.box[3]) / 2
 
 
+def _agree_on_bold(cells: list[dict[str, Any]]) -> None:
+    """One or two characters are too few to tell bold: follow the column."""
+
+    for column in {cell["col"] for cell in cells}:
+        body = [c for c in cells if c["col"] == column and c["row"] and c["text"]]
+        bold = sum(bool(cell.get("bold")) for cell in body) > len(body) / 2
+        for cell in body:
+            if len(body) > 2 and len(cell["text"]) <= 2:
+                cell["bold"] = bold
+
+
 class PageBuilder:
     def __init__(
         self,
@@ -241,6 +252,7 @@ class PageBuilder:
                 self._cell_content(cell, ink.get(index, []))
                 for index, cell in enumerate(grid.cells)
             ]
+            _agree_on_bold(cells)
             width = grid.xs[-1] - grid.xs[0]
             rows = [["" for _ in grid.xs[1:]] for _ in grid.ys[1:]]
             for content in cells:
