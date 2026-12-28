@@ -371,8 +371,17 @@ def _emit_structured(
             break
 
     title = first_title.text if first_title is not None else document.metadata.title
-    author = document.metadata.author
-    with_title = bool(title or author)
+    title_block = [
+        block
+        for page in document.pages[:1]
+        for block in page.blocks
+        if first_title is not None and block.data.get("role") in {"author", "date"}
+    ]
+    authors = [block.text for block in title_block if block.data["role"] == "author"]
+    if not authors and document.metadata.author:
+        authors = [document.metadata.author]
+    date = " ".join(block.text for block in title_block if block.data["role"] == "date")
+    with_title = bool(title or authors)
 
     body: list[str] = []
     assets: list[Path] = []
@@ -390,7 +399,7 @@ def _emit_structured(
         for block in page_blocks:
             if block.type in _SKIPPED:
                 continue
-            if block is first_title:
+            if block is first_title or any(block is item for item in title_block):
                 continue
             if block.type is BlockType.CAPTION and block.id in consumed:
                 continue
@@ -434,7 +443,9 @@ def _emit_structured(
                     body.append(escape(block.text))
 
     flush_list()
-    preamble = build_preamble(document, title=title, author=author, with_title=with_title)
+    preamble = build_preamble(
+        document, title=title, authors=authors, date=date, with_title=with_title
+    )
     parts = [preamble, r"\begin{document}"]
     if with_title:
         parts.append(r"\maketitle")
@@ -538,7 +549,7 @@ def _emit_faithful(
         if page_index < len(document.pages) - 1:
             body.append(r"\null\clearpage")
 
-    preamble = build_preamble(document, title=None, author=None, with_title=False, faithful=True)
+    preamble = build_preamble(document, title=None, with_title=False, faithful=True)
     parts = [preamble, r"\begin{document}", *body, r"\end{document}"]
     return parts, assets
 

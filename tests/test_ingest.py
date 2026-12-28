@@ -8,6 +8,7 @@ from reportlab.pdfgen import canvas
 from latexscanner.ingest import extract
 from latexscanner.ingest.pdf import UnsupportedDocumentError
 from latexscanner.ir.schema import BlockType
+from latexscanner.latex.emitter import emit
 
 
 def test_extracts_all_pages(sample_pdf: Path) -> None:
@@ -194,3 +195,41 @@ def test_display_formula_larger_than_body_is_not_a_heading(tmp_path: Path) -> No
         BlockType.FORMULA,
         BlockType.SECTION,
     ]
+
+
+def _cover(path: Path, *, centered: bool) -> Path:
+    pdf = canvas.Canvas(str(path), pagesize=(595, 842))
+    draw = pdf.drawCentredString if centered else pdf.drawString
+    x = 297.5 if centered else 72
+    pdf.setFont("Helvetica", 20)
+    draw(x, 760, "Un estudio breve")
+    pdf.setFont("Helvetica", 13)
+    draw(x, 725, "Ana Ficticia & Luis Inventado")
+    draw(x, 700, "27 de diciembre de 2026")
+    pdf.setFont("Helvetica-Bold", 14)
+    pdf.drawString(72, 660, "Resumen")
+    pdf.setFont("Helvetica", 11)
+    pdf.drawString(72, 630, "El documento describe un experimento inventado con datos ficticios.")
+    pdf.save()
+    return path
+
+
+def test_centered_author_and_date_belong_to_the_title(tmp_path: Path) -> None:
+    document = extract(_cover(tmp_path / "cover.pdf", centered=True))
+    assert [block.data.get("role") for block in document.pages[0].blocks] == [
+        None,
+        "author",
+        "date",
+        None,
+        None,
+    ]
+    tex = emit(document, tmp_path / "out").tex_path.read_text(encoding="utf-8")
+    assert r"\author{Ana Ficticia \& Luis Inventado}" in tex
+    assert r"\date{27 de diciembre de 2026}" in tex
+    assert tex.count("Ana Ficticia") == tex.count("27 de diciembre") == 1
+    assert tex.count(r"\section") + tex.count(r"\subsection") == 1
+
+
+def test_left_aligned_headings_are_not_taken_as_authors(tmp_path: Path) -> None:
+    document = extract(_cover(tmp_path / "left.pdf", centered=False))
+    assert all("role" not in block.data for block in document.pages[0].blocks)

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Sequence
+
 from latexscanner.ir.schema import BlockType, Document
 from latexscanner.latex.escaping import escape
 
@@ -38,7 +40,8 @@ def build_preamble(
     document: Document,
     *,
     title: str | None,
-    author: str | None,
+    authors: Sequence[str] = (),
+    date: str = "",
     with_title: bool,
     faithful: bool = False,
 ) -> str:
@@ -92,9 +95,9 @@ def build_preamble(
 
     if with_title:
         lines.append(rf"\title{{{escape(title or '')}}}")
-        if author:
-            lines.append(rf"\author{{{escape(author)}}}")
-        lines.append(r"\date{}")
+        if authors:
+            lines.append(rf"\author{{{r' \\ '.join(escape(author) for author in authors)}}}")
+        lines.append(rf"\date{{{escape(date)}}}")
         lines.append("")
 
     return "\n".join(lines)
