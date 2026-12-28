@@ -14,5 +14,21 @@ are all permissive (MIT/BSD/Apache-2.0):
 - pypdfium2 (Apache-2.0 / BSD-3-Clause)
 - pypdf (BSD-3-Clause)
 
-Future recognition engines will be documented here with their licenses before
-being enabled by default.
+The desktop installers also redistribute, unmodified:
+
+- Tectonic (MIT), with the TeX packages and fonts of its default bundle, which
+  come from TeX Live under free licenses (LPPL, GUST Font License, OFL...)
+- RapidOCR and the PaddleOCR models it ships (Apache-2.0)
+- ONNX Runtime (MIT)
+- OpenCV (Apache-2.0), whose wheels bundle FFmpeg libraries (LGPL-2.1)
+- NumPy (BSD-3-Clause), Pillow (MIT-CMU), Shapely (BSD-3-Clause) with GEOS
+  (LGPL-2.1)
+- FastAPI (MIT), Starlette and Uvicorn (BSD-3-Clause)
+- CPython (PSF-2.0) and the PyInstaller bootloader (GPL-2.0 with an exception
+  that allows distributing the bundled application under any license)
+
+- Tauri (MIT/Apache-2.0) and React (MIT); the AppImage also bundles WebKitGTK
+  and GTK (LGPL-2.1)
+
+The full license texts of the Python packages are installed next to the engine
+in THIRD_PARTY_LICENSES.txt.

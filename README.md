@@ -9,7 +9,8 @@ usa APIs externas y está diseñado para funcionar en un portátil sin GPU.
 > **PDFs escaneados** e **imágenes** (PNG, JPG, TIFF, BMP, WebP) en `.tex`:
 > títulos, secciones, párrafos, listas, **tablas** (`booktabs`/`tabularx`),
 > **figuras** recortadas (`\includegraphics`), **leyendas** y **fórmulas**
-> (`equation`, con OCR local opcional pix2tex). Tres modos de salida
+> (en PDF digitales, también dentro del texto; en escaneados, con pix2tex
+> opcional). Tres modos de salida
 > (`hybrid`, `semantic`, `faithful`), orden de lectura para columnas múltiples,
 > **verificación con Tectonic + autofix + caché TeX offline** y una
 > **aplicación de escritorio** (Tauri 2 + React + backend FastAPI local) con
@@ -39,6 +40,18 @@ JSON. LaTeXScanner añade la pieza que falta: un **modelo intermedio propio**
 - El motor Docling fuerza `HF_HUB_OFFLINE=1` / `TRANSFORMERS_OFFLINE=1` y usa
   únicamente los modelos locales.
 - Ver [docs/privacy.md](docs/privacy.md).
+
+## Instalar la aplicación
+
+Descarga el instalador desde
+[Releases](https://github.com/Juakamayo/latexscanner/releases). Incluye todo lo
+necesario: no hace falta Python, LaTeX ni conexión a internet para convertir.
+
+- **Windows 10/11:** `LaTeXScanner_*_x64-setup.exe`. No está firmado, así que
+  SmartScreen avisará: *Más información → Ejecutar de todas formas*.
+- **Linux (cualquiera):** `LaTeXScanner_*_amd64.AppImage`. Dale permiso con
+  `chmod +x` y ábrelo.
+- **Debian/Ubuntu 22.04 o posterior:** `sudo apt install ./LaTeXScanner_*_amd64.deb`.
 
 ## Instalación (desarrollo)
 

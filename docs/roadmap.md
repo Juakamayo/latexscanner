@@ -10,7 +10,7 @@ Cada hito tiene un criterio de aceptación verificable.
 | **M3** | Verificación con Tectonic + autofix + caché offline | Errores de compilación < 10 % tras autofix | ✅ |
 | **M4** | App Tauri + API + drag & drop + revisión lado a lado | Flujo completo sin terminal | ✅ |
 | **M5** | Tiers + fallback VLM + benchmark | Métricas publicadas por tier | ⏳ |
-| **M6** | Instaladores MSI/AppImage + docs + demo | Instalación limpia sin Python | ⏳ |
+| **M6** | Instaladores NSIS/AppImage/deb + docs + demo | Instalación limpia sin Python | ⏳ |
 
 ## Detalle por hito
 
@@ -148,5 +148,7 @@ Cada hito tiene un criterio de aceptación verificable.
 
 ### M6 — Distribución
 
-- Instaladores MSI (Windows) y AppImage/deb (Linux).
+- [x] Instaladores NSIS (Windows) y AppImage/deb (Linux) con el motor incluido,
+  construidos y probados en CI.
+- [ ] Firma de los instaladores.
 - Documentación de usuario y demo con documentos de muestra.
